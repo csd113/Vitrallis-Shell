@@ -1,23 +1,335 @@
-# Dependency license inventory — refreshed 2026-10-04
+# Dependency license inventory
 
-Generated from the checked-in workspace lockfile and the pinned upstream Arti
-crate's lock, plus locally cached registry crate metadata and notice files. Includes optional, build and other-target dependencies;
-it is a conservative inventory, not a claim that every crate is linked. License
-expressions are upstream declarations, not replacement project terms. Text IDs
-refer to verbatim deduplicated texts in `../THIRD_PARTY_LICENSES.txt`.
+The inventory uses the workspace lockfile, the pinned Arti crate's upstream lock,
+and registry metadata and notice files. It includes optional, build and
+other-target dependencies. Text IDs identify the upstream source bytes by the
+first 16 hexadecimal digits of SHA-256. The [collected texts](../THIRD_PARTY_LICENSES.txt)
+retain the wording with normalized line endings and trailing whitespace where
+needed.
 
-Includes the separately installed Arti 2.7.0 crate's selected ARMv7 normal/build
-graph and its upstream Cargo.lock, with historical 2.6.0 rows retained. The
-1.0.3 refresh verifies 106 new or updated graph rows; exact Tor and derive-deftly
-MIT texts match their registry VCS revisions. Workspace libc 0.2.190 and
-lazy_static 1.5.1 are included with their exact upstream notice files.
-The Shell workspace lock alone does not cover Arti or its bundled native code.
 The separate [Rust binary runtime inventory](rust-runtime-licenses.md) covers
-the matching Rust 1.99.0 standard library and compiler intrinsics.
-`MISSING` rows outside the pinned Arti feature graph are optional, build-only or
-other-target crates that the shipped executable does not link; any `MISSING` row
-inside that graph must still be resolved before a binary release is cleared
-(see `../THIRD_PARTY_NOTICES.md`).
+the Rust 1.100.1 standard library and compiler intrinsics. Resolve any missing
+notice that applies to a shipped binary before clearing a release.
+
+## Rust 1.100.1 workspace and Arti 2.8.0 refresh
+
+The 2026-11-27 review checked the workspace lock and the complete upstream
+Arti 2.8.0 lock. The table adds rows for new versions. Existing rows below also
+apply where their versions recur. All 51 workspace registry entries and the
+selected Arti normal/build graphs for ARMv7 (423 packages), AArch64 (423) and
+x86-64 (424) have notice references. `MISSING` in the new rows applies to entries
+outside those graphs.
+
+| Crate | Version | Declared terms | Text IDs |
+| --- | --- | --- | --- |
+| android_system_properties | 0.1.6 | MIT OR Apache-2.0 | 216486f29671a426, 80f275e90d799911 |
+| arbitrary | 1.5.0 | MIT OR Apache-2.0 | a60eea8175145316, 15656cc11a8331f2 |
+| arti | 2.8.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| arti-client | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| arti-rpcserver | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| assert_cmd | 2.2.2 | MIT OR Apache-2.0 | c6596eb7be8581c1, 6efb0476a1cc0850 |
+| async-compression | 0.4.51 | MIT OR Apache-2.0 | a60eea8175145316, 88d1e3160df48926 |
+| async-ctrlc | 1.2.0 | MIT OR Apache-2.0 | cfc7749b96f63bd3, 7afad75f09707cb8 |
+| async-executor | 1.14.1 | Apache-2.0 OR MIT | a60eea8175145316, 23f18e03dc49df91 |
+| async-fs | 2.2.0 | Apache-2.0 OR MIT | a60eea8175145316, 23f18e03dc49df91 |
+| aws-lc-rs | 1.18.2 | ISC AND (Apache-2.0 OR ISC) | b50b376e7d24a059 |
+| aws-lc-sys | 0.46.0 | ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) | 728536b4160e051f, 977c541bd25ffe36 |
+| base16ct | 1.0.0 | Apache-2.0 OR MIT | a9040321c3712d8f, 54fb6dfe99a6906f |
+| base64 | 0.23.1 | MIT OR Apache-2.0 | a60eea8175145316, ab499c75a0f0da8e |
+| bincode | 1.3.3 | MIT | 237710d4c9dd8eb7 |
+| blake2 | 0.11.0 | MIT OR Apache-2.0 | a9040321c3712d8f, 3721e5764ca38405 |
+| blocking | 1.7.0 | Apache-2.0 OR MIT | a60eea8175145316, 23f18e03dc49df91 |
+| caret | 0.11.1 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| cc | 1.9.0 | MIT OR Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
+| clap | 4.6.7 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| clap_builder | 4.6.7 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| clap_derive | 4.6.7 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| clap_lex | 1.1.1 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| coarsetime | 0.1.38 | BSD-2-Clause | cf558435a690bea8 |
+| combine | 4.6.9 | MIT | 9bbc1b3dc4674a9e |
+| compression-codecs | 0.4.46 | MIT OR Apache-2.0 | a60eea8175145316, 88d1e3160df48926 |
+| compression-core | 0.4.34 | MIT OR Apache-2.0 | a60eea8175145316, 88d1e3160df48926 |
+| console-api | 0.9.0 | MIT | d4ecf952201c14fd |
+| console-subscriber | 0.5.0 | MIT | d4ecf952201c14fd |
+| const-hex | 1.19.3 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
+| content_inspector | 0.2.4 | MIT/Apache-2.0 | c71d239df91726fc, f9c4c77baa382800 |
+| core_detect | 1.0.0 | MIT/Apache-2.0 | 769f80b5bcb42ed0, 8569ebf6bf52937b |
+| crc32fast | 1.5.3 | MIT OR Apache-2.0 | c6596eb7be8581c1, 61d383b05b87d78f |
+| crc32fast | 1.5.6 | MIT OR Apache-2.0 | c6596eb7be8581c1, 61d383b05b87d78f |
+| critical-section | 1.2.0 | MIT OR Apache-2.0 | a60eea8175145316, fee6bdac4b917351 |
+| crossbeam-channel | 0.5.17 | MIT OR Apache-2.0 | a60eea8175145316, 5734ed989dfca1f6, b16db96b93b1d7cf |
+| crossbeam-deque | 0.8.8 | MIT OR Apache-2.0 | a60eea8175145316, 5734ed989dfca1f6 |
+| crossbeam-epoch | 0.9.21 | MIT OR Apache-2.0 | a60eea8175145316, 5734ed989dfca1f6 |
+| crossbeam-queue | 0.3.14 | MIT OR Apache-2.0 | a60eea8175145316, 5734ed989dfca1f6 |
+| crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 | a60eea8175145316, 5734ed989dfca1f6 |
+| ctutils | 0.4.6 | Apache-2.0 OR MIT | cfc7749b96f63bd3, 91585c36e4fb9ab4 |
+| curve25519-dalek | 5.0.0 | BSD-3-Clause | 403c53069750101a |
+| darling | 0.24.1 | MIT | 8ea93490d74a5a1b |
+| darling_core | 0.24.1 | MIT | 8ea93490d74a5a1b |
+| darling_macro | 0.24.1 | MIT | 8ea93490d74a5a1b |
+| defmt | 1.2.0 | MIT OR Apache-2.0 | 8173d5c29b4f956d, 2710a622a896bba6 |
+| defmt-macros | 1.2.0 | MIT OR Apache-2.0 | 8173d5c29b4f956d, 2710a622a896bba6 |
+| defmt-parser | 1.1.0 | MIT OR Apache-2.0 | 8173d5c29b4f956d, 2710a622a896bba6 |
+| der | 0.8.2 | Apache-2.0 OR MIT | a9040321c3712d8f, 73b9dc2e79c73089 |
+| deranged | 0.5.9 | MIT OR Apache-2.0 | edd65bdd88957a20, 231c837c45eb53f1 |
+| derive-deftly | 1.14.0 | MIT | 8ca14a71ccb997fc |
+| derive-deftly-macros | 1.14.0 | MIT | 8ca14a71ccb997fc |
+| derive_arbitrary | 1.5.0 | MIT OR Apache-2.0 | a60eea8175145316, 15656cc11a8331f2 |
+| difflib | 0.4.0 | MIT | MISSING |
+| ed25519 | 3.0.0 | Apache-2.0 OR MIT | 78779d420019e6b4, 9aa4f92bfcde293e |
+| ed25519-dalek | 3.0.0 | BSD-3-Clause | 7a313964a6e05079 |
+| either | 1.19.0 | MIT OR Apache-2.0 | a60eea8175145316, 7576269ea71f767b |
+| enum-map | 2.7.3 | MIT OR Apache-2.0 | MISSING |
+| enum-map-derive | 0.17.0 | MIT OR Apache-2.0 | MISSING |
+| equivalent | 1.0.3 | Apache-2.0 OR MIT | a60eea8175145316, 7365cc8878a1d7ce |
+| equix | 0.8.1 | LGPL-3.0-only | e40081d18f17b678 |
+| evmap | 11.0.0 | MIT OR Apache-2.0 | a60eea8175145316, f7fe9b76fcfa0542 |
+| fiat-crypto | 0.3.0 | MIT OR Apache-2.0 OR BSD-1-Clause | 6c935d087a2992d0, 9eacbcb81be66084, 0c1240e29b4a2c52, 0034712d5e97a4f5 |
+| find-msvc-tools | 0.1.15 | MIT OR Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
+| flate2 | 1.1.11 | MIT OR Apache-2.0 | a60eea8175145316, 025436edff4cfcdd |
+| foreign-types | 0.3.2 | MIT/Apache-2.0 | c6596eb7be8581c1, 333ea3aaa3cadb81 |
+| foreign-types-shared | 0.1.1 | MIT/Apache-2.0 | c6596eb7be8581c1, 333ea3aaa3cadb81 |
+| fs-mistrust | 0.16.1 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| fslock-guard | 0.9.1 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| futures-copy | 0.5.1 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| generator | 0.8.11 | MIT/Apache-2.0 | 7ecb6108c3b85703, d0efb39501d05934 |
+| glob | 0.3.4 | MIT OR Apache-2.0 | a60eea8175145316, 6485b8ed310d3f03 |
+| gloo-timers | 0.3.0 | MIT OR Apache-2.0 | MISSING |
+| h2 | 0.4.20 | MIT | b21623012e6c453d |
+| hashbag | 0.1.13 | MIT OR Apache-2.0 | be0118a3cb526bf5, 718304891df596a5 |
+| hashbrown | 0.17.2 | MIT OR Apache-2.0 | a60eea8175145316, ff8f68cb076caf8c |
+| hashlink | 0.12.2 | MIT OR Apache-2.0 | c144680885b29e47, e915669a595b11a2 |
+| hashx | 0.10.1 | LGPL-3.0-only | e40081d18f17b678 |
+| hdrhistogram | 7.6.0 | MIT/Apache-2.0 | a60eea8175145316, 697f5ef68facecab |
+| hermit-abi | 0.5.3 | MIT OR Apache-2.0 | a60eea8175145316, 23f18e03dc49df91 |
+| hickory-proto | 0.26.3 | MIT OR Apache-2.0 | 6b9522191b8cb712, dc470946f0a12750 |
+| hkdf | 0.13.0 | MIT OR Apache-2.0 | 59013a5c8d3a19c2, d288f9c9b4590446 |
+| hmac | 0.13.0 | MIT OR Apache-2.0 | a9040321c3712d8f, 9e0dfd2dd4173a53 |
+| http-body-util | 0.1.5 | MIT | 248378d0a3383c17 |
+| hyper | 1.12.0 | MIT | 2d01890414494742 |
+| hyper-timeout | 0.5.2 | MIT OR Apache-2.0 | a60eea8175145316, cc87cc2020d8b172 |
+| hyper-util | 0.1.21 | MIT | 9e0a97848ea543ae |
+| icu_collections | 2.4.0 | Unicode-3.0 | f367c1b8e1aa2624 |
+| icu_locale_core | 2.4.0 | Unicode-3.0 | f367c1b8e1aa2624 |
+| icu_normalizer | 2.4.0 | Unicode-3.0 | f367c1b8e1aa2624 |
+| icu_normalizer_data | 2.4.0 | Unicode-3.0 | f367c1b8e1aa2624 |
+| icu_properties | 2.4.0 | Unicode-3.0 | f367c1b8e1aa2624 |
+| icu_properties_data | 2.4.0 | Unicode-3.0 | f367c1b8e1aa2624 |
+| icu_provider | 2.4.0 | Unicode-3.0 | f367c1b8e1aa2624 |
+| inout | 0.2.5 | MIT OR Apache-2.0 | a9040321c3712d8f, a07fcacc3c60de4d |
+| inventory | 0.3.25 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
+| ipnet | 2.12.2 | MIT OR Apache-2.0 | 87d9feb9238c6bd8, 47dc9ff29128ddfb |
+| itertools | 0.13.0 | MIT OR Apache-2.0 | a60eea8175145316, 7576269ea71f767b |
+| itoa | 1.0.19 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
+| jiff | 0.2.38 | Unlicense OR MIT | 01c266bced4a434d, 0f96a83840e146e4, 7e12e5df4bae12cb |
+| jiff-core | 0.1.1 | Unlicense OR MIT | 01c266bced4a434d, 0f96a83840e146e4, 7e12e5df4bae12cb |
+| jiff-static | 0.2.38 | Unlicense OR MIT | 01c266bced4a434d, 0f96a83840e146e4, 7e12e5df4bae12cb |
+| jiff-tzdb | 0.1.9 | Unlicense OR MIT | 01c266bced4a434d, 0f96a83840e146e4, 7e12e5df4bae12cb |
+| jiff-tzdb-platform | 0.1.3 | Unlicense OR MIT | 01c266bced4a434d, 0f96a83840e146e4, 7e12e5df4bae12cb |
+| js-sys | 0.3.106 | MIT OR Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
+| k12 | 0.5.1 | Apache-2.0 OR MIT | a9040321c3712d8f, 73b9dc2e79c73089 |
+| kqueue | 1.2.1 | MIT | 9dc7535841863372 |
+| left-right | 0.11.8 | MIT OR Apache-2.0 | a60eea8175145316, f7fe9b76fcfa0542 |
+| libc | 0.2.191 | MIT OR Apache-2.0 | 62c7a1e35f564068, 123a331b5dbf04c3 |
+| liblzma | 0.4.9 | MIT OR Apache-2.0 | a60eea8175145316, a90e2da47bdc152c |
+| liblzma-sys | 0.4.9 | MIT OR Apache-2.0 | a60eea8175145316, a90e2da47bdc152c, 616a3ad264ce29b8, 0b01625d853911cd, edaef632cbb643e4, 3972dc9744f6499f, 20e50fe7aae3e563 |
+| libredox | 0.1.25 | MIT | 8d073a6a80d1ef2d |
+| libsqlite3-sys | 0.38.2 | MIT | c10c1f2733754647, ea4fcb309f14a220 |
+| loom | 0.7.2 | MIT | 8ce0830173fdac60 |
+| maybenot | 2.2.2 | MIT OR Apache-2.0 | MISSING |
+| memmap2 | 0.9.12 | MIT OR Apache-2.0 | 04ea4849dba9dcae, 0d25d03b5ab49576 |
+| metrics-exporter-prometheus | 0.18.3 | MIT AND Apache-2.0 | efab6bad93b11c2a |
+| metrics-util | 0.20.4 | MIT | efab6bad93b11c2a |
+| mio | 1.2.4 | MIT | 07919255c7e04793 |
+| nom | 8.0.0 | MIT | 4dbda04344456f09 |
+| normalize-line-endings | 0.3.0 | Apache-2.0 | b40930bbcf80744c |
+| objc2 | 0.6.5 | MIT | MISSING |
+| oneshot-fused-workaround | 0.8.1 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| openssl | 0.10.81 | Apache-2.0 | f3d4287b4a21c517, c6596eb7be8581c1 |
+| openssl-macros | 0.1.1 | MIT/Apache-2.0 | c6596eb7be8581c1, ea5ab440900ab271 |
+| openssl-src | 300.6.1+3.6.3 | MIT/Apache-2.0 | a60eea8175145316, 378f5840b258e277, 7d5450cb2d142651 |
+| openssl-sys | 0.9.117 | MIT | 378f5840b258e277 |
+| opentelemetry | 0.33.1 | Apache-2.0 | MISSING |
+| opentelemetry-http | 0.33.1 | Apache-2.0 | MISSING |
+| opentelemetry-otlp | 0.33.1 | Apache-2.0 | MISSING |
+| opentelemetry-proto | 0.33.1 | Apache-2.0 | MISSING |
+| opentelemetry_sdk | 0.33.1 | Apache-2.0 | MISSING |
+| os_pipe | 1.2.3 | MIT | 8f71659370c5268d |
+| otlp-file-exporter | 0.2.1 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| pem | 4.0.0 | MIT | b7c76ff4466a3aeb |
+| pin-utils | 0.1.1 | MIT OR Apache-2.0 | a4db788775cb25f2, 28802412d2bfbafe |
+| pkcs8 | 0.11.0 | Apache-2.0 OR MIT | a9040321c3712d8f, 73b9dc2e79c73089 |
+| portable-atomic | 1.15.0 | Apache-2.0 OR MIT | 0d542e0c8804e39a, 23f18e03dc49df91 |
+| portable-atomic-util | 0.2.8 | Apache-2.0 OR MIT | 0d542e0c8804e39a, 23f18e03dc49df91 |
+| powerfmt | 0.2.1 | MIT OR Apache-2.0 | 155420c6403d4e0f, 070dbc7dda03a292 |
+| predicates | 3.1.4 | MIT OR Apache-2.0 | c6596eb7be8581c1, 6efb0476a1cc0850 |
+| predicates-core | 1.0.10 | MIT OR Apache-2.0 | c6596eb7be8581c1, 6efb0476a1cc0850 |
+| predicates-tree | 1.0.13 | MIT OR Apache-2.0 | c6596eb7be8581c1, 6efb0476a1cc0850 |
+| proc-macro-error-attr3 | 3.1.1 | MIT OR Apache-2.0 | 6fd0f3522047150c, 544b3aed1fd723d0 |
+| proc-macro-error3 | 3.1.1 | MIT OR Apache-2.0 | 8cdfc2c3fe15f6bd, 4d6bf8cef395998b |
+| proptest | 1.12.0 | MIT OR Apache-2.0 | a60eea8175145316, d8e0806926ce9f0a |
+| prost | 0.14.4 | Apache-2.0 | a60eea8175145316 |
+| prost-derive | 0.14.4 | Apache-2.0 | a60eea8175145316 |
+| prost-types | 0.14.4 | Apache-2.0 | a60eea8175145316 |
+| quanta | 0.12.6 | MIT | 7bdd587c9ff64c56 |
+| rand | 0.10.3 | MIT OR Apache-2.0 | 90eb64f0279b0d94, 35242e7a83f69875, 209fbbe0ad52d923 |
+| rand_distr | 0.5.1 | MIT OR Apache-2.0 | 90eb64f0279b0d94, 6df43f6f4b5d4587, a771e4354f6b3ad4 |
+| rand_xorshift | 0.5.0 | MIT OR Apache-2.0 | 90eb64f0279b0d94, 35242e7a83f69875, 209fbbe0ad52d923 |
+| rand_xoshiro | 0.7.0 | MIT OR Apache-2.0 | 90eb64f0279b0d94, 62c7a1e35f564068, 31edd94ac8450527 |
+| rapidhash | 4.5.1 | MIT OR Apache-2.0 | d902d7d4433c0809, d7bb236e93b1117d |
+| raw-cpuid | 11.6.0 | MIT | cdd45f4d0c552c3a |
+| rayon | 1.12.0 | MIT OR Apache-2.0 | a60eea8175145316, 0621878e61f0d0fd |
+| rayon-core | 1.13.0 | MIT OR Apache-2.0 | a60eea8175145316, 0621878e61f0d0fd |
+| redox_users | 0.5.3 | MIT | e6a8ae2d79608378 |
+| ref-cast | 1.0.27 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
+| ref-cast-impl | 1.0.27 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
+| reqwest | 0.13.5 | MIT OR Apache-2.0 | 751963a8b88c0e3a, dd87e27dfbaa888c |
+| retry-error | 0.14.1 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| rusqlite | 0.40.2 | MIT | c10c1f2733754647 |
+| rustix | 1.1.5 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 377c2e7c53250cc5, a60eea8175145316, 268872b9816f90fd, 23f18e03dc49df91 |
+| rustls | 0.23.46 | Apache-2.0 OR ISC OR MIT | a60eea8175145316, 7cfafc877eccc46c, 709e3175b4212f7b |
+| rustls-webpki | 0.103.16 | ISC | 5b698ca13897be3a |
+| safelog | 0.10.1 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| saturating-time | 0.6.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| schannel | 0.1.30 | MIT | aa72991ac35b4de0 |
+| schemars | 1.2.3 | MIT | 1954992a2b32e8a2 |
+| sdl2 | 0.38.1 | MIT | df7af208e28b219a |
+| sdl2-sys | 0.38.1 | MIT AND Zlib | df7af208e28b219a, 9928507f684c1965 |
+| serde_json | 1.0.154 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
+| serde_spanned | 1.1.2 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| serde_spanned | 1.1.3 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| serde_with | 3.24.0 | MIT OR Apache-2.0 | a60eea8175145316, 7576269ea71f767b |
+| serde_with_macros | 3.24.0 | MIT OR Apache-2.0 | a60eea8175145316, 7576269ea71f767b |
+| sha1 | 0.11.0 | MIT OR Apache-2.0 | a9040321c3712d8f, 831e0f43ad0bf014 |
+| sha2 | 0.11.1 | MIT OR Apache-2.0 | a9040321c3712d8f, 831e0f43ad0bf014 |
+| sha2 | 0.11.2 | MIT OR Apache-2.0 | a9040321c3712d8f, 831e0f43ad0bf014 |
+| sha256 | 1.6.0 | MIT OR Apache-2.0 | 6abdf02d42aac209, 3b6285c9fd80ee3e |
+| shake | 0.1.0 | MIT OR Apache-2.0 | a9040321c3712d8f, 083cb05a34eb9c78 |
+| shlex | 1.3.0 | MIT OR Apache-2.0 | 553fffcd9b1cb158, 4455bf75a9115410 |
+| signature | 3.0.0 | Apache-2.0 OR MIT | a9040321c3712d8f, 9aa4f92bfcde293e |
+| similar | 3.2.0 | Apache-2.0 | a60eea8175145316 |
+| siphasher | 1.0.4 | MIT OR Apache-2.0 | c962ee4d1d05ddc1, cfc7749b96f63bd3, f9c4c77baa382800 |
+| sketches-ddsketch | 0.3.1 | Apache-2.0 | 53e1575d9de48211 |
+| slotmap-careful | 0.9.1 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| smallvec | 1.16.3 | MIT OR Apache-2.0 | a60eea8175145316, 0b28172679e0009b |
+| smol | 2.0.2 | Apache-2.0 OR MIT | a60eea8175145316, 23f18e03dc49df91 |
+| snapbox | 1.2.2 | MIT OR Apache-2.0 | c6596eb7be8581c1, 6efb0476a1cc0850 |
+| snapbox-macros | 1.1.0 | MIT OR Apache-2.0 | c6596eb7be8581c1, 6efb0476a1cc0850 |
+| spki | 0.8.1 | Apache-2.0 OR MIT | a9040321c3712d8f, 57a4d75c1d095bb9 |
+| strobe-rs | 0.13.0 | MIT/Apache-2.0 | 2b95a15b53061b79, b443b02900b5839e |
+| syn | 3.0.10 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
+| syn | 3.0.9 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
+| synstructure | 0.14.0 | MIT | 219920e865eee70b |
+| syslog-tracing | 0.3.1 | MIT | 23f18e03dc49df91 |
+| termtree | 0.5.1 | MIT | 6efb0476a1cc0850 |
+| test-temp-dir | 0.9.1 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| thiserror | 2.0.21 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
+| thiserror-impl | 2.0.21 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
+| tiny-keccak | 2.0.2 | CC0-1.0 | a2010f343487d3f7 |
+| tinystr | 0.8.5 | Unicode-3.0 | f367c1b8e1aa2624 |
+| tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT | cfc7749b96f63bd3, fd80a26fbb3f644a, 84b34dd7608f7fb9 |
+| tokio | 1.54.1 | MIT | 253cd04c6714889d |
+| tokio-stream | 0.1.19 | MIT | 253cd04c6714889d |
+| tokio-util | 0.7.20 | MIT | 253cd04c6714889d |
+| toml | 1.1.8+spec-1.1.0 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| toml | 1.2.3+spec-1.1.0 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| toml_datetime | 1.1.2+spec-1.1.0 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| toml_datetime | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| toml_edit | 0.25.17+spec-1.1.0 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| toml_parser | 1.1.5+spec-1.1.0 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| toml_parser | 1.1.7+spec-1.1.0 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| toml_writer | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| toml_writer | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| tonic | 0.14.6 | MIT | e24a56698aa6feaf |
+| tonic-prost | 0.14.6 | MIT | MISSING |
+| tor-async-utils | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-basic-utils | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-bin-common | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-bytes | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-cell | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-cert | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-cert-x509 | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-chanmgr | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-checkable | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-circmgr | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-config | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-config-path | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-config-shared | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-consdiff | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-dirclient | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-dircommon | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-dirmgr | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-error | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-general-addr | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-geoip | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-geoip-db | 0.1.1 | MIT OR Apache-2.0 | MISSING |
+| tor-guardmgr | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-hsclient | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-hscrypto | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-hsrproxy | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-hsservice | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-key-forge | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-keymgr | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-linkspec | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-llcrypto | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-log-ratelim | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-memquota | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-memquota-cost | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-netdir | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-netdoc | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-persist | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-proto | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-protover | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-ptmgr | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-relay-crypto | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-relay-selection | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-rpc-connect | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-rpcbase | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-rtcompat | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-rtmock | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-socksproto | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-units | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tracing-journald | 0.3.2 | MIT | 898b1ae9821e98da |
+| tracing-opentelemetry | 0.34.0 | MIT | 898b1ae9821e98da |
+| trycmd | 1.2.1 | MIT OR Apache-2.0 | c6596eb7be8581c1, 6efb0476a1cc0850 |
+| typetag | 0.2.23 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
+| typetag-impl | 0.2.23 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
+| unarray | 0.1.4 | MIT OR Apache-2.0 | c71d239df91726fc, 002c2696d92b5c8c |
+| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | 62c7a1e35f564068, 23f18e03dc49df91, f7db81051789b729 |
+| unicode-width | 0.2.3 | MIT OR Apache-2.0 | 23860c2a7b5d96b2, a60eea8175145316, 7b63ecd5f1902af1 |
+| value-bag | 1.14.1 | Apache-2.0 OR MIT | a60eea8175145316, 5d1bf69a3993489f |
+| vt100 | 0.18.1 | MIT | 53a04b0a11073f3d |
+| wait-timeout | 0.2.1 | MIT/Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
+| want | 0.3.2 | MIT | a65f5d0a945d2677 |
+| wasm-bindgen | 0.2.129 | MIT OR Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
+| wasm-bindgen-futures | 0.4.79 | MIT OR Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
+| wasm-bindgen-macro | 0.2.129 | MIT OR Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
+| wasm-bindgen-macro-support | 0.2.129 | MIT OR Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
+| wasm-bindgen-shared | 0.2.129 | MIT OR Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
+| web-sys | 0.3.106 | MIT OR Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
+| web-time-compat | 0.3.1 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| winnow | 1.0.5 | MIT | cb5aedb296c5246d |
+| x25519-dalek | 3.0.0 | BSD-3-Clause | bebc725b8cb1ba1e |
+| xxhash-rust | 0.8.19 | BSL-1.0 | c9bff75738922193 |
+| yoke | 0.8.4 | Unicode-3.0 | f367c1b8e1aa2624 |
+| yoke-derive | 0.8.4 | Unicode-3.0 | f367c1b8e1aa2624 |
+| zerocopy | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | 9d185ac6703c4b04, 83c1763356e822ad, 1a2f5c12ddc934d5 |
+| zerocopy-derive | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | 9d185ac6703c4b04, 83c1763356e822ad, 1a2f5c12ddc934d5 |
+| zerofrom-derive | 0.1.8 | Unicode-3.0 | f367c1b8e1aa2624 |
+| zeroize | 1.9.1 | Apache-2.0 OR MIT | cfc7749b96f63bd3, 8c7516d4b27b1e49 |
+| zerovec | 0.11.9 | Unicode-3.0 | f367c1b8e1aa2624 |
+| zerovec-derive | 0.11.7 | Unicode-3.0 | f367c1b8e1aa2624 |
+| zlib-rs | 0.6.9 | Zlib | e72111c52b7d96eb |
+| zstd | 0.14.3 | BSD-3-Clause | ce4868c8e4ebe47a |
+| zstd-safe | 8.2.0 | BSD-3-Clause | ce4868c8e4ebe47a |
+| zstd-sys | 2.1.2+zstd.1.5.7 | BSD-3-Clause | ce4868c8e4ebe47a, bf7017a73a95ea63, f9c375a1be4a41f7, 7055266497633c90 |
+
+## Existing inventory
+
+The 2026-10-04 review covered Arti 2.7.0's selected ARMv7 normal/build graph and
+upstream lockfile, retaining historical 2.6.0 rows. The 1.0.3 refresh added or
+updated 106 graph rows and verified Tor and derive-deftly MIT texts at their
+registry VCS revisions.
 
 | Crate | Version | Declared terms | Text IDs |
 | --- | --- | --- | --- |

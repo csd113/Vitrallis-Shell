@@ -126,11 +126,11 @@ impl Session {
                 )
                 .map(|choice| choice == 1);
         }
-        let page_rows = isize::try_from(self.terminal.parser.screen().size().0).unwrap_or(1);
+        let page_rows = isize::try_from(self.terminal.parser.screen().size().0.get()).unwrap_or(1);
         match input {
             Input::Resize => {
                 let (rows, cols) = model::geometry(ui.width, ui.height, ui.scale);
-                self.terminal.parser.screen_mut().set_size(rows, cols);
+                self.terminal.resize(rows, cols);
                 if let Err(e) = self.process.resize(rows, cols) {
                     ui.error(&format!("Resize: {e}"))?;
                 }
@@ -202,12 +202,12 @@ fn render(ui: &mut Ui, terminal: &Terminal, menu: bool) -> Result<(), String> {
     let screen = terminal.parser.screen();
     let (rows, cols) = screen.size();
     // Output fills the screen top-down: no title bar, no decorative chrome.
-    for row in 0..rows {
+    for row in 0..rows.get() {
         let y = i32::from(row).saturating_mul(9_i32).saturating_mul(scale);
         if y.saturating_add(8_i32.saturating_mul(scale)) > viewport {
             break;
         }
-        for col in 0..cols {
+        for col in 0..cols.get() {
             if let Some(cell) = screen.cell(row, col) {
                 let x = i32::from(col).saturating_mul(ui.cell());
                 let mut fg = color(cell.fgcolor(), TEXT);
@@ -250,7 +250,10 @@ fn render(ui: &mut Ui, terminal: &Terminal, menu: bool) -> Result<(), String> {
     if !screen.hide_cursor() && screen.scrollback() == 0 {
         let (row, col) = screen.cursor_position();
         let y = i32::from(row).saturating_mul(9_i32).saturating_mul(scale);
-        if row < rows && col < cols && y.saturating_add(8_i32.saturating_mul(scale)) <= viewport {
+        if row < rows.get()
+            && col < cols.get()
+            && y.saturating_add(8_i32.saturating_mul(scale)) <= viewport
+        {
             let x = i32::from(col).saturating_mul(ui.cell());
             let cursor_cell = screen.cell(row, col);
             // A filled block cursor stays visible over every cell colour, and the

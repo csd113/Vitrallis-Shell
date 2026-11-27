@@ -1,14 +1,14 @@
 # Rust binary runtime notices
 
-Audit date: **2026-10-02**. The release toolchain is **Rust 1.99.0**,
-commit `b940084d7eb6a299eb4bfeb8e34901bc051e7ac4` (LLVM 23.1.1).
+Audit date: **2026-11-27**. The release toolchain is **Rust 1.100.1**,
+commit `20ddd01716a87c0fcf06ae4752d85a4abc15bcdf` (LLVM 23.1.5).
 The Rust standard library and compiler intrinsics are separate from a project's
 Cargo.lock. Their terms remain applicable to code incorporated in an executable.
 This inventory supplements [the crate inventory](dependency-licenses.md) and
 [release notices](../THIRD_PARTY_NOTICES.md).
 
 The matching `rust-src` component, toolchain `COPYRIGHT-library.html`, and exact
-upstream [REUSE annotations](https://github.com/rust-lang/rust/blob/b940084d7eb6a299eb4bfeb8e34901bc051e7ac4/REUSE.toml)
+upstream [REUSE annotations](https://github.com/rust-lang/rust/blob/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/REUSE.toml)
 were reconciled with the standard library's locked normal/build graph, using
 `backtrace,panic-unwind`, for all three Linux targets supported by the bundle
 format:
@@ -54,7 +54,7 @@ libm file includes musl and CORE-MATH attribution. Individual source excerpts
 also preserve the Sun permission notices, David Schultz's binary redistribution
 conditions, and Alexei Sibidanov's copyright notices.
 
-An ARM ELF dependency inspection confirmed that the four native Shell/utility
+The earlier 1.99.0 ARM ELF dependency inspection confirmed that the four native Shell/utility
 executables dynamically require OS `libSDL2`, `libgcc_s`, and `libc`; Arti also
 requires OS `libm` and the ARM loader. Those OS libraries are not files in the
 native Vitrallis bundle. This record does not certify a redistributed OS image

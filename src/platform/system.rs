@@ -193,7 +193,10 @@ impl Worker {
             updates,
             _stop: stop,
             threads,
-            ..
+            status: _,
+            controlled: _,
+            pending: _,
+            received: _,
         } = self;
         // Disconnect before joining: a worker may be blocked sending a result
         // to the bounded queue after the UI stopped polling it.

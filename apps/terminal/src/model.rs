@@ -1,5 +1,6 @@
 //! VT parser adapter with a bounded escape-string guard and input encoding.
 use sdl2::keyboard::{Keycode, Mod};
+use std::num::NonZeroU16;
 use vitrallis_native::ui;
 pub const SCROLLBACK: usize = 1000;
 #[derive(Default, Clone, Copy)]
@@ -22,14 +23,20 @@ impl Terminal {
     pub fn new(rows: u16, cols: u16) -> Self {
         Self {
             parser: vt100::Parser::new_with_callbacks(
-                rows.max(1),
-                cols.max(1),
+                NonZeroU16::new(rows).unwrap_or(NonZeroU16::MIN),
+                NonZeroU16::new(cols).unwrap_or(NonZeroU16::MIN),
                 SCROLLBACK,
                 Replies::default(),
             ),
             sequence: Sequence::Ground,
             length: 0,
         }
+    }
+    pub fn resize(&mut self, rows: u16, cols: u16) {
+        self.parser.screen_mut().set_size(
+            NonZeroU16::new(rows).unwrap_or(NonZeroU16::MIN),
+            NonZeroU16::new(cols).unwrap_or(NonZeroU16::MIN),
+        );
     }
     pub fn process(&mut self, bytes: &[u8]) {
         // vte's std-enabled OSC buffer is a Vec. Cap every string before feeding
@@ -383,8 +390,9 @@ mod tests {
         let mut terminal = Terminal::new(3, 10);
         terminal.process("é中🙂".as_bytes());
         assert_eq!(terminal.parser.screen().cursor_position(), (0, 5));
-        terminal.parser.screen_mut().set_size(4, 12);
-        assert_eq!(terminal.parser.screen().size(), (4, 12));
+        terminal.resize(4, 12);
+        let (rows, cols) = terminal.parser.screen().size();
+        assert_eq!((rows.get(), cols.get()), (4, 12));
         terminal.process(b"\x1b[?1049h\x1b[Halternate");
         assert!(terminal.parser.screen().alternate_screen());
         terminal.process(b"\x1b[?1049l");

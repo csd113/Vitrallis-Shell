@@ -83,7 +83,7 @@ impl ProcessHandle {
         // SAFETY: pidfd_open takes only a positive scalar PID and unsigned flags;
         // it accesses no user memory. Zero flags request a close-on-exec handle.
         let result = unsafe { libc::syscall(libc::SYS_pidfd_open, process_id, 0_u32) };
-        if result < 0 {
+        if result.is_negative() {
             let error = io::Error::last_os_error();
             return if error.raw_os_error() == Some(libc::ESRCH) {
                 Ok(None)
@@ -91,7 +91,8 @@ impl ProcessHandle {
                 Err(error)
             };
         }
-        let descriptor = i32::try_from(result).map_err(io::Error::other)?;
+        // The syscall returns c_long, whose width varies by Linux target.
+        let descriptor = i32::try_from(i128::from(result)).map_err(io::Error::other)?;
         // SAFETY: the successful syscall returns a new, uniquely owned file
         // descriptor (kernel descriptors fit int). OwnedFd closes it exactly once.
         Ok(Some(Self(unsafe {
@@ -117,7 +118,7 @@ impl ProcessHandle {
                 0_u32,
             )
         };
-        if result == 0 {
+        if result == libc::c_long::from(0_u8) {
             return Ok(());
         }
         let error = io::Error::last_os_error();

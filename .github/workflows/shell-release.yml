@@ -8,9 +8,10 @@ jobs:
   shell:
     runs-on: ubuntu-24.04
     # Debian 12 establishes the release ABI contract, independent of runner libc.
-    container: rust:1.99.0-bookworm
+    # Bootstrap from the published image and install the pinned patch below.
+    container: rust:1.100.0-bookworm
     env:
-      RUSTUP_TOOLCHAIN: "1.99.0"
+      RUSTUP_TOOLCHAIN: "1.100.1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -19,7 +20,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends libsdl2-dev pkg-config python3 python3-tk python3-venv python3-packaging lua5.3 gh
-          rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
           # The mounted checkout is owned by the host runner, not container root.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Validate shell

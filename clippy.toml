@@ -1,5 +1,5 @@
-# Latest SDL2 requires bitflags 1; latest PNG requires bitflags 2 and miniz_oxide
-# 0.8, while latest flate2 requires miniz_oxide 0.9. Keep the duplicate-crate lint
-# enabled for all other crates. Remove each exception when upstreams converge.
+# ARMv7-compatible SDL2 requires bitflags 1. PNG requires bitflags 2 and
+# miniz_oxide 0.8, while flate2 requires miniz_oxide 0.9. Remove each exception
+# when upstream requirements converge.
 # See docs/dependencies.md for the dependency paths and upgrade policy.
 allowed-duplicate-crates = ["bitflags", "miniz_oxide"]

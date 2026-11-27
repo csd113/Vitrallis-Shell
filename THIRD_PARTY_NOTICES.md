@@ -1,6 +1,6 @@
 # Licensing and third-party notices
 
-Audit refreshed: **2026-10-04**. Project-owned code, documentation and original artwork
+Audit refreshed **2026-11-27**. Project-owned code, documentation and original artwork
 are offered under the root [MIT License](LICENSE), at the owner's direction.
 This grants no rights to third-party material outside the project-owned artwork described below.
 Copyright remains with the respective contributors; no assignment is implied.
@@ -28,7 +28,7 @@ text or a documented source offer before that binary is cleared.
 - SDL2 is dynamically supplied by the OS through pkg-config, not built with the
   bundled SDL feature. The sdl2-sys crate also carries SDL's zlib terms. Preserve
   those notices if redistributing its sources or a runtime library.
-- Arti **2.7.0** is a separate bundled executable, built by
+- Arti **2.8.0** is a separate bundled executable, built by
   `scripts/build-arti.sh` with the pinned published feature set. Its metadata
   declares MIT OR Apache-2.0; the MIT text at the exact source revision is
   included, because the registry package omits the top-level license texts.
@@ -43,18 +43,18 @@ text or a documented source offer before that binary is cleared.
   bundles XZ Utils liblzma (0BSD); their notices are preserved. A complete
   binary notice set still requires resolving any missing text for a crate that is
   actually linked.
-  The 1.0.3 refresh verifies all 426 selected ARMv7 normal/build packages and
+  The 2.8.0 inventory covers the selected ARMv7, AArch64 and x86-64 graphs.
+  The earlier 1.0.3 refresh verified all 426 selected ARMv7 normal/build packages and
   records 106 new or updated inventory rows. The Tor-family MIT text is verified
   at registry source `ce8bc6e0998bd5a4efdf06dd62dce53c98ea1087`; derive-deftly's
   MIT text is verified at `4ef993f28240288732ff5b4e0a2803b811e7a30d`.
-  Historical inventory rows and notices remain for retained older artifacts.
-  The selected ARMv7 normal/build dependency graph includes `priority-queue`
+  The selected 2.7.0 ARMv7 normal/build dependency graph included `priority-queue`
   2.7.0; its MPL text and immutable upstream source location are retained in the
   collected notices. The 2026-10-02 reconciliation also adds missing cookie-factory
   and void MIT notices and rustix-linux-procfs attribution, and matches shared
   Apache/MIT texts to their exact source files. Seven Tor helper crates share
   the MIT text verified at their exact registry VCS revision. The matching Rust
-  1.99.0 binary runtime inventory covers the standard library, its 10 external
+  1.100.1 binary runtime inventory covers the standard library, its 10 external
   normal/build dependencies, compiler-builtins' LLVM exception, Unicode data,
   and in-tree math/channel/backtrace attributions. Exact texts and per-file
   notice excerpts are retained; see [the runtime inventory](docs/rust-runtime-licenses.md).

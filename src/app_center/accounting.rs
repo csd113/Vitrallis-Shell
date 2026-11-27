@@ -57,8 +57,7 @@ pub fn installed(
         let mut owned: BTreeSet<String> = match receipt {
             Ok(Some(ref install_receipt)) => install_receipt["files"]
                 .as_object()
-                .map(|files| files.keys().cloned().collect())
-                .unwrap_or_default(),
+                .map_or_default(|files| files.keys().cloned().collect()),
             Ok(None) => {
                 parts[0].fail("Install receipt missing; file classification unavailable");
                 BTreeSet::new()

@@ -426,13 +426,13 @@ older standalone layouts remain outside the managed updater contract. See the
 
 ## Release gates
 
-The tag workflow builds on Debian 12 with Rust 1.99.0 and runs
+The tag workflow builds on Debian 12 with Rust 1.100.1 and runs
 `sh scripts/validate.sh`: formatting, locked workspace check, strict Clippy,
 complete Rust/Python tests, native release build, SDL smoke checks and
-repository/documentation validation. Separate host CI also validates the declared Rust 1.99.0 minimum and latest stable.
+repository/documentation validation. Separate host CI also validates the declared Rust 1.100.1 minimum and latest stable.
 
 Packaging checks each executable's target and version: the four Vitrallis binaries
-match the workspace version; Arti independently reports 2.7.0. ARMv7
+match the workspace version. Arti independently reports 2.8.0. ARMv7
 cross-builds are checked under QEMU with the Cortex-A8 CPU model, including
 version probes, a 480×272 shell frame and native-app smokes. Both architecture
 bundles require glibc 2.36+ and SDL2 2.26.5+.
