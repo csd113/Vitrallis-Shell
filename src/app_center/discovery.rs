@@ -56,44 +56,83 @@ pub(super) fn manifests(
     loc: &Locations,
     keep_going: impl Fn() -> bool,
 ) -> Result<Vec<Result<InstalledManifest, String>>, String> {
-    let root = loc.apps();
-    storage::safe(&root)?;
-    let entries = match std::fs::read_dir(&root) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(e.to_string()),
-    };
     let mut manifests = Vec::new();
-    for (index, entry_result) in entries.enumerate() {
-        if !keep_going() {
-            return Err("App discovery cancelled or limit reached".into());
-        }
-        if index >= 1000 {
-            manifests.push(Err("App discovery limited to 1000 directories".into()));
-            break;
-        }
-        let result = (|| {
-            let item = entry_result.map_err(|e| e.to_string())?;
-            let path = item.path();
-            storage::safe(&path)?;
-            let Some(file) = storage::read(&path.join("app.toml"), metadata::FILE_LIMIT)? else {
-                return Ok(None);
-            };
-            let value = metadata::manifest(&file.bytes)?;
-            if item.file_name()
-                != std::ffi::OsStr::new(metadata::text(metadata::field(&value, "id")?, 128)?)
-            {
-                return Err("App directory must match app ID".into());
+    storage::safe(&loc.home)?;
+    let mut visited = 0_usize;
+    for (base, current) in [(loc.legacy_apps(), false), (loc.apps(), true)] {
+        let entries = match storage::safe(&base).and_then(|()| match std::fs::read_dir(&base) {
+            Ok(entries) => Ok(Some(entries)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(format!("List apps in {}: {error}", base.display())),
+        }) {
+            Ok(Some(entries)) => entries,
+            Ok(None) => continue,
+            Err(error) => {
+                manifests.push(Err(error));
+                continue;
             }
-            Ok(Some((path, value)))
-        })();
-        match result {
-            Ok(Some(app)) => manifests.push(Ok(app)),
-            Ok(None) => (),
-            Err(e) => manifests.push(Err(e)),
+        };
+        for entry_result in entries {
+            if !keep_going() || visited >= 1000 {
+                manifests.push(Err("App discovery cancelled or limit reached".into()));
+                return Ok(manifests);
+            }
+            visited = visited.saturating_add(1);
+            match app_manifest(loc, entry_result, current) {
+                Ok(Some(app)) => manifests.push(Ok(app)),
+                Ok(None) => (),
+                Err(error) => manifests.push(Err(error)),
+            }
         }
     }
     Ok(manifests)
+}
+
+fn app_manifest(
+    loc: &Locations,
+    entry: std::io::Result<std::fs::DirEntry>,
+    current: bool,
+) -> Result<Option<InstalledManifest>, String> {
+    let item = entry.map_err(|error| error.to_string())?;
+    let name = item.file_name();
+    let kind = item.file_type().map_err(|error| error.to_string())?;
+    if !kind.is_dir() && !kind.is_symlink() {
+        return Ok(None); // Loose files are not applications.
+    }
+    let directory = item.path();
+    let path = if current {
+        let Some(id) = name
+            .to_str()
+            .filter(|candidate| metadata::identity(candidate).is_ok())
+        else {
+            return Ok(None);
+        };
+        if !super::layout::claim_present(&directory, id)? {
+            return Ok(None); // Never interpret an unclaimed Documents/Apps folder as ours.
+        }
+        let program = directory.join("Program");
+        if super::layout::active(&loc.legacy_apps().join(id)) {
+            return if super::layout::active(&program) {
+                Err(format!(
+                    "Both legacy and new packages exist for {id}; using the legacy app"
+                ))
+            } else {
+                Ok(None)
+            };
+        }
+        program
+    } else {
+        directory
+    };
+    storage::safe(&path)?;
+    let Some(file) = storage::read(&path.join("app.toml"), metadata::FILE_LIMIT)? else {
+        return Ok(None);
+    };
+    let value = metadata::manifest(&file.bytes)?;
+    if name != std::ffi::OsStr::new(metadata::text(metadata::field(&value, "id")?, 128)?) {
+        return Err("App directory must match app ID".into());
+    }
+    Ok(Some((path, value)))
 }
 pub(super) fn installed(catalog: &mut Catalog, loc: &Locations) -> Result<(), String> {
     for manifest in manifests(loc, || true)? {
@@ -175,13 +214,14 @@ mod tests {
         let loc = Locations {
             sources: home.join("sources.json"),
             state: data.join("vitrallis/app-center"),
+            documents: home.join("Documents"),
             home,
             data,
         };
         let mut catalog = Catalog::default();
         installed(&mut catalog, &loc)?;
         assert_eq!(catalog.apps.len(), 0);
-        let root = loc.apps().join("io.vitrallis.hello");
+        let root = loc.legacy_apps().join("io.vitrallis.hello");
         for (name, bytes) in [
             (
                 "app.toml",

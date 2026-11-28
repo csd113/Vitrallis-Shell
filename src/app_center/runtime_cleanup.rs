@@ -36,7 +36,12 @@ pub(super) fn plan(root: &Path, writes: &mut Vec<Write>) -> Result<(), String> {
     let entries = match fs::read_dir(&base) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error.to_string()),
+        Err(error) => {
+            return Err(format!(
+                "List runtime directory {}: {error}",
+                base.display()
+            ));
+        }
     };
     let mut bytes = 0_usize;
     let mut count = 0_usize;
@@ -113,11 +118,14 @@ fn walk(
             return Err("App runtime exceeds removal bounds; no files were removed".into());
         }
         storage::safe(&path)?;
-        let info = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+        let info = fs::symlink_metadata(&path)
+            .map_err(|e| format!("Inspect runtime path {}: {e}", path.display()))?;
         if info.is_file() {
             file(&path)?;
         } else if info.is_dir() {
-            for entry in fs::read_dir(&path).map_err(|e| e.to_string())? {
+            for entry in fs::read_dir(&path)
+                .map_err(|e| format!("List runtime directory {}: {e}", path.display()))?
+            {
                 if pending
                     .len()
                     .checked_add(*count)

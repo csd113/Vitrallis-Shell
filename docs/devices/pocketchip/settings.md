@@ -8,12 +8,40 @@ Settings use the Linux handheld backend and the existing device utilities.
 - Settings headers identify the current section. Software updates display the version compiled into the running binary.
 - Gear, Wi-Fi, brightness and volume icons are transparent PNG assets embedded in the binary. They load once, use linear filtering at small sizes, and require no runtime files or network access. [Asset guidance](../../../assets/system/README.md) documents the artwork requirements.
 - **App Center** is the built-in native application manager. Its [package guide](../../app-center.md) covers catalogs, installation, updates and removal. Native shell updates live in **Software Updates**.
-- Brightness and volume retain their existing live 10% sliders on the **Display & Sound** page. The home menu lists every category as a large single-line option: Display & Sound, Date & Time, Wireless Network, Applications, Storage, Device, Software Updates and About. Arrows move between options and Enter opens one. A single summary below the grid describes the focused category. **Restart** and **Power off** are directly available beside **Close** on the overview; Down from the last category row reaches these buttons, and Left/Right selects one. Both power actions default to Cancel, expire after 15 seconds, and Escape always cancels. Device contains screen timeout and touchscreen calibration.
+- Brightness and volume retain their existing live 10% sliders on the **Display & Sound** page. The home menu lists every category in a two-column grid: Display & Sound, Date & Time, Wireless Network, Background Apps, Storage, Screen & Startup, Software Updates and About. The cards show what they contain when space allows, and returning to the overview restores focus to the category you just left. Arrows move between options and Enter opens one. A single summary below the grid describes the focused category. **Power**, **Restart** and **Power off** are directly available beside **Close** on the overview; Down from the last category row reaches these buttons, and Left/Right selects one. Both power actions default to Cancel, expire after 15 seconds, and Escape always cancels. Screen & Startup contains screen timeout, touchscreen calibration, Boot splash and Home title.
 - **Screen timeout:** Never, 30 seconds, 1, 2, 5, 10 or 30 minutes. Left/right keypad changes the selected timeout; tap the left portion to decrease or the remainder to increase. Wait for Applying to finish before another change. Touching a timeout row does not drag the brightness slider.
+- **Boot splash:** On by default. Use Enter, tap the row, or use Left for Off and Right for On. The saved choice applies the next time Vitrallis starts. Turning it off skips the Vitrallis animation and fade; it does not change Debian boot or the restart and shutdown screens.
+- **Home title:** Open **Screen & Startup → Home title**. Type on the keyboard or use the on-screen keys, then choose **Save**. To hide the title, choose **Clear**, then **Save**. The default is VITRALLIS. The setting affects only the main launcher heading, not the window, Settings, folders or boot graphic.
+- **Background Apps:** Set the global auto-close timeout separately from **Keep apps running**. Check any number of eligible apps using Enter, Space, or a tap. Checked apps stay open when you leave them and remain checked even while automatic closing is off. A check does not launch or stop an app.
+- **About:** The CPU model and labeled maximum, nominal or sampled current speed are shown when the operating system reports them. The GPU is identified separately from the current renderer, so software rendering does not rename the GPU. Unsupported readings remain unavailable.
 - **Time zone:** choose from the installed `zone.tab` database plus UTC. Up/down moves one zone; left/right or page keys moves five. Touch selects a visible row; Previous/Next moves a page. `*` marks the current zone. Choosing a zone applies through timedatectl; when authorization is needed, a supervised terminal requests the normal device password through sudo. Ctrl+C cancels; after completion Enter returns to settings. No password is stored or read by Vitrallis. The clock and zone display refresh from system readback, including an immediate refresh when the authorization terminal closes.
 - **Calibrate touchscreen:** launches the image's existing `/usr/local/bin/pocketchip-calibration` utility. Tap its crosshairs accurately; any key cancels. The existing utility saves completed calibration for future logins and restores the previous matrix when cancelled. A missing utility displays unavailable; the installer does not install or replace calibration tools.
 
 A visible Back control remains available on every category while a setting reports Saved or an error. Escape dismisses a pending confirmation first, then returns exactly one level: the zone list returns to Date & Time, Tor returns to Wireless Network, and only the home menu returns to the launcher. F1 remains unbound.
+
+## Battery Saver
+
+Open **Settings → Power** and press Enter, Space or tap **Battery Saver**. It is off
+by default. On a compatible backlight the mode limits brightness to 50% without
+raising an already-dimmer display. When Linux CPUFreq exposes a supported lower
+operating point and the session already has write access, Saver lowers the
+maximum on the handheld's CPU policy and leaves normal scaling below it alone.
+Unavailable limits are reported individually. Vitrallis does not grant extra
+permissions. Off (or recovery after a restart) restores only recorded settings
+whose applied value is still present. Saver defers optional App Center refreshes,
+not active installs, transfers or background system services.
+
+When returning to the Shell with a managed app running, Saver offers a ten-second
+countdown. **Return to App** (the default, also Escape) returns to that session.
+**Close App** or expiration asks for a graceful close. The Shell never forces a
+close from this countdown. Files and Notepad can refuse while busy or holding
+unsaved work. Terminal's ordinary confirmation protects foreground jobs. An app
+without a safe close interface must be closed in the app before launching another.
+The mode does not change the stored **Keep apps running** checklist.
+
+The status bar distinguishes the Saver leaf, the charging bolt, and the plug
+for external power without confirmed charging. Missing hardware readings do not
+prevent the mode from applying the controls that are available.
 
 ## Wireless switches
 

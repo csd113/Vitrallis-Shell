@@ -157,6 +157,7 @@ fn system_controls_and_confirmations_are_reachable_using_only_keys() {
                 Keycode::Down,
                 Keycode::Down,
                 Keycode::Right,
+                Keycode::Right,
             ],
             Power::Reboot,
         ),
@@ -166,6 +167,7 @@ fn system_controls_and_confirmations_are_reachable_using_only_keys() {
                 Keycode::Down,
                 Keycode::Down,
                 Keycode::Down,
+                Keycode::Right,
                 Keycode::Right,
                 Keycode::Right,
             ],
@@ -274,6 +276,24 @@ fn timezone_selector_pages_and_applies_with_keys_only() {
     assert_eq!(settings.page, Page::Timezones);
 }
 
+fn footer_fixture_targets(
+    layout: &Layout,
+    settings: &Settings,
+) -> Vec<(crate::layout::Rect, (usize, &'static str))> {
+    if settings.page == Page::Home {
+        PanelLayout::home_footer(layout)
+            .into_iter()
+            .zip(Settings::home_footer_controls())
+            .collect()
+    } else {
+        PanelLayout::footer(layout)
+            .into_iter()
+            .zip(settings.footer_controls())
+            .filter_map(|(bounds, control)| control.map(|entry| (bounds, entry)))
+            .collect()
+    }
+}
+
 #[test]
 fn visible_footer_targets_have_identical_touch_and_keyboard_actions() -> Result<(), String> {
     for (width, height) in [(320, 200), (480, 272), (800, 480), (1280, 720)] {
@@ -290,16 +310,14 @@ fn visible_footer_targets_have_identical_touch_and_keyboard_actions() -> Result<
             Page::Wireless,
             Page::Applications,
             Page::Tor,
+            Page::Power,
         ] {
             let mut keyboard = Settings::default();
             keyboard.status.power_controls = true;
             keyboard.show();
             keyboard.page(page);
-            for (bounds, control) in PanelLayout::footer(&layout)
-                .into_iter()
-                .zip(keyboard.footer_controls())
-            {
-                let Some((index, _)) = control else { continue };
+            let targets = footer_fixture_targets(&layout, &keyboard);
+            for (bounds, (index, _)) in targets {
                 let mut touch = Settings::default();
                 touch.status.power_controls = true;
                 touch.show();

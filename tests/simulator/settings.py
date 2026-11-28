@@ -5,6 +5,101 @@ import time
 from lifecycle import ARTIFACTS, Shell, wait_for
 
 
+def custom_title_and_splash(shell, preview):
+    config = shell.home / '.config/vitrallis'
+    title = config / 'home-title'
+    splash = config / 'startup-splash'
+    log = ARTIFACTS / (shell.home.name + '.log')
+    default = preview('launcher-default')
+    assert 'event=boot_complete' in log.read_text()
+    shell.key('XF86PowerOff')
+    shell.click(350, 153)  # Screen & Startup
+    shell.click(240, 160)  # Boot splash; touch toggles
+    wait_for(lambda: splash.exists() and splash.read_text() == 'off\n', 'Boot splash Off saved')
+    shell.click(240, 208)  # Home title
+    shell.key('ctrl+a')
+    shell.xdo('type', '--clearmodifiers', "csd113's PocketCHIP")
+    shell.key('Return')
+    wait_for(lambda: title.exists() and title.read_text() == "csd113's PocketCHIP", 'Home title saved')
+    shell.key('Escape', 'Escape')
+    custom = preview('launcher-custom-title')
+    assert custom != default
+
+    shell.stop()
+    offset = log.stat().st_size
+    shell.start()
+    assert 'event=boot_complete' not in log.read_text()[offset:]
+    assert preview('launcher-custom-title-after-restart') == custom
+
+    shell.key('XF86PowerOff')
+    shell.click(350, 153)
+    shell.key('Down', 'Down', 'Right')
+    wait_for(lambda: splash.read_text() == 'on\n', 'Boot splash On saved')
+    shell.click(240, 208)
+    shell.click(145, 255)  # Clear
+    shell.click(420, 255)  # Save
+    wait_for(lambda: title.read_bytes() == b'', 'Intentionally blank title saved')
+    shell.key('Escape', 'Escape')
+    blank = preview('launcher-empty-title')
+    assert blank not in (custom, default)
+
+    shell.stop()
+    offset = log.stat().st_size
+    shell.start()
+    assert 'event=boot_complete' in log.read_text()[offset:]
+    assert preview('launcher-empty-title-after-restart') == blank
+
+
+def keep_running_and_storage(shell, preferences):
+    def policy():
+        return json.loads(preferences.read_text())
+
+    def checklist():
+        shell.key('XF86PowerOff')
+        shell.click(350, 108)  # Background Apps
+        shell.click(240, 185)  # Keep apps running
+
+    checklist()
+    shell.key('space')
+    wait_for(lambda: len(policy()['essential']) == 1, 'Space checks an app')
+    first = set(policy()['essential'])
+    shell.click(240, 122)
+    wait_for(lambda: len(policy()['essential']) == 2, 'Tap checks a different app')
+    checked = set(policy()['essential'])
+    assert checked > first and policy()['background_seconds'] == 0
+    shell.key('Up')  # compare the same focused row before and after restart
+    region = (12, 65, 468, 228)
+    before = shell.shot('settings-keep-running').crop(region).tobytes()
+    shell.stop()
+    shell.start()
+    checklist()
+    assert set(policy()['essential']) == checked
+    assert shell.shot('settings-keep-running-restart').crop(region).tobytes() == before
+    shell.key('Escape', 'Up', 'Right')
+    wait_for(lambda: policy()['background_seconds'] == 60, 'Turn auto-close on independently')
+    assert set(policy()['essential']) == checked
+    shell.key('Down', 'Return')
+    shell.shot('settings-keep-running-auto-close-on')
+    shell.key('Escape', 'Escape')
+
+    cache = shell.home / '.local/share/vitrallis/app-center/catalogs'
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / 'storage-fixture').write_bytes(bytes(128_000))
+    data = shell.home / 'Documents/Vitrallis/AppData/io.vitrallis.notepad/Documents'
+    data.mkdir(parents=True, exist_ok=True)
+    (data / 'fixture.txt').write_text('Known app document allocation\n' * 8192)
+    shell.click(100, 153)  # Storage
+    shell.shot('settings-storage-overview')
+    shell.click(350, 204)  # Storage details
+    shell.shot('settings-storage-populated')
+    shell.key('Escape')
+    shell.click(110, 204)  # App storage
+    shell.shot('settings-storage-apps')
+    shell.click(240, 66)
+    shell.shot('settings-storage-app-detail')
+    shell.key('Escape', 'Escape', 'Escape', 'Escape')
+
+
 def main():
     shell = Shell('settings-' + str(time.time_ns()))
     results = []
@@ -68,6 +163,12 @@ def main():
         shell.key('Escape', 'Escape')
         results.append('Visible Tor row opens with a click; arrows reach Back and return to Wireless')
         assert shell.process.poll() is None
+        preview = lambda name: shell.shot(name).crop((45, 0, 435, 20)).tobytes()
+        custom_title_and_splash(shell, preview)
+        results.append('Live SDL entry points save custom and blank titles and restore Boot splash per launch')
+        keep_running_and_storage(shell, preferences)
+        results.append('Keyboard and mouse check multiple apps across restarts and open populated Storage views')
+
     finally:
         shell.stop()
     (ARTIFACTS / 'settings.json').write_text(json.dumps(results, indent=2) + '\n')

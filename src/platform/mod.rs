@@ -2,6 +2,7 @@ pub mod generic;
 pub mod linux_handheld;
 
 pub mod command;
+pub mod hardware;
 pub mod system;
 pub mod update;
 

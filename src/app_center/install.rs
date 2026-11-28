@@ -21,6 +21,7 @@ pub struct Checked {
 
 pub fn check(loc: &Locations, p: Package) -> Result<Checked, String> {
     validate_paths(&p)?;
+    loc.check_layout(&p.id)?;
     let root = loc.root(&p);
     // Recovery may need payload backups; defer it to the selected installation.
     // An interrupted transaction can leave a receipt/inventory only partly replaced.
@@ -134,6 +135,7 @@ pub struct Planned {
 }
 #[derive(Debug, Clone)]
 pub struct Prepared {
+    root: PathBuf,
     pub files: Files,
     pub writes: Vec<Write>,
     pub created_at: Instant,
@@ -197,12 +199,14 @@ pub fn prepare_with_modes(
 ) -> Result<Planned, String> {
     metadata::validate_bundle(&p, &files)?;
     validate_paths(&p)?;
+    loc.check_layout(&p.id)?;
+    recover(loc, &p)?;
     let root = loc.root(&p);
     storage::private_data(&loc.app_data(&p.id)?, &loc.home)?;
-    recover(loc, &p)?;
     let installed = label(loc, &p)?;
     let old_receipt = receipt(&root)?;
     protect(&p, &root, &files, old_receipt.as_ref())?;
+    loc.prepare_app_data(&p.id)?;
     let runtime = if p.runtime == metadata::RuntimeKind::Python {
         let interpreter = runtime::ensure(&root, &files)?;
         runtime::validate(&interpreter, &files)?;
@@ -210,7 +214,6 @@ pub fn prepare_with_modes(
     } else {
         None
     };
-    storage::private_directory(&loc.app_data(&p.id)?, &loc.home)?;
     let mut writes = Vec::new();
     for (name, bytes) in &files {
         writes.push(transaction::plan(
@@ -254,6 +257,7 @@ pub fn prepare_with_modes(
         package: p,
         status,
         prepared: (changed || pending).then_some(Prepared {
+            root,
             files,
             writes,
             created_at: Instant::now(),
@@ -427,7 +431,8 @@ fn support(
                 tor,
                 &loc.data.join("vitrallis/tor"),
             )?,
-            &loc.home,
+            &root,
+            &loc.app_data(&p.id)?,
             &p.id,
         )?,
         mode: 0o755,
@@ -447,7 +452,8 @@ fn support(
         let wrap = |bytes| {
             runtime::environment(
                 &crate::tor::wrap_launcher(bytes, old_tor, &loc.data.join("vitrallis/tor"))?,
-                &loc.home,
+                &root,
+                &loc.app_data(&p.id)?,
                 &p.id,
             )
         };
@@ -520,20 +526,23 @@ pub fn recover(loc: &Locations, p: &Package) -> Result<(), String> {
     let entries = match std::fs::read_dir(&base) {
         Ok(e) => e,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e.to_string()),
+        Err(e) => return Err(format!("List recovery directory {}: {e}", base.display())),
     };
     for entry in entries {
-        let directory_entry = entry.map_err(|error| error.to_string())?;
+        let directory_entry =
+            entry.map_err(|error| format!("Read recovery entry in {}: {error}", base.display()))?;
         let _recovered_journal =
             transaction::recover(&directory_entry.path(), |path| allowed(loc, p, path))?;
         transaction::discard_finished_removals(&directory_entry.path(), |path| {
-            super::runtime_cleanup::owned_file(&loc.root(p), path)
+            super::runtime_cleanup::owned_file(&loc.new_root(&p.id), path)
+                || super::runtime_cleanup::owned_file(&loc.legacy_apps().join(&p.id), path)
         })?;
     }
     Ok(())
 }
 fn allowed(loc: &Locations, p: &Package, path: &Path) -> bool {
-    path.starts_with(loc.root(p))
+    path.starts_with(loc.new_root(&p.id))
+        || path.starts_with(loc.legacy_apps().join(&p.id))
         || path == loc.state.join("launchers").join(&p.id)
         || [loc.data.join("applications"), loc.home.join("Desktop")]
             .iter()
@@ -553,7 +562,12 @@ pub fn install(loc: &Locations, checked: &Planned) -> Result<(), String> {
             return Err("File changed since preparation; retry installation".into());
         }
     }
+    loc.check_layout(&checked.package.id)?;
+    transaction::preflight(&prepared.writes)?;
     let root = loc.root(&checked.package);
+    if root != prepared.root {
+        return Err("App folder changed since preparation; check again".into());
+    }
     let marker = root.join(".installation-pending");
     let _validated_marker = storage::read(&marker, 1024)?;
     let stamp = SystemTime::now()

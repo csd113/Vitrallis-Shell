@@ -5,6 +5,7 @@ use super::Platform;
 pub use gpu::setup_notice as gpu_setup_notice;
 mod display;
 pub mod recovery;
+mod saver;
 
 #[derive(Debug, Clone, Copy)]
 pub struct LinuxHandheld;
@@ -45,6 +46,9 @@ trait Hardware {
     fn kernel_battery(&self) -> bool {
         false
     }
+    fn power_supplies(&self) -> Vec<String> {
+        Vec::new()
+    }
     fn read(&self, path: &str) -> Result<String, String>;
     fn write(&self, path: &str, value: &str) -> Result<(), String>;
     fn command(&self, name: &str, args: &[&str]) -> Result<String, String>;
@@ -53,6 +57,21 @@ struct Native;
 impl Hardware for Native {
     fn kernel_battery(&self) -> bool {
         Path::new("/sys/class/power_supply/axp20x-battery").exists()
+    }
+    fn power_supplies(&self) -> Vec<String> {
+        fs::read_dir("/sys/class/power_supply")
+            .into_iter()
+            .flatten()
+            .take(24)
+            .filter_map(Result::ok)
+            .filter_map(|item| item.file_name().into_string().ok())
+            .filter(|name| {
+                name.len() <= 64
+                    && name
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"_.-".contains(&byte))
+            })
+            .collect()
     }
     fn read(&self, path: &str) -> Result<String, String> {
         let mut value = String::new();
@@ -86,13 +105,25 @@ impl Hardware for Native {
     }
 }
 impl System for LinuxHandheld {
+    fn hardware(&self) -> super::hardware::HardwareInfo {
+        super::hardware::HardwareInfo::probe()
+    }
     fn initialize(&mut self) {
+        if cfg!(target_os = "linux")
+            && let Err(reason) = saver::recover()
+        {
+            eprintln!("level=warn event=battery_saver_recovery message={reason:?}");
+        }
         if let Err(error) = display::restore() {
             eprintln!("level=warn event=screen_timeout_restore message={error:?}");
         }
     }
     fn refresh(&mut self) -> Status {
-        snapshot(&Native)
+        let mut status = snapshot(&Native);
+        if cfg!(target_os = "linux") {
+            status.saver = saver::status();
+        }
+        status
     }
     fn control(&mut self, control: Control, status: &mut Status) -> Result<(), String> {
         if let Control::Radio(radio, enabled) = control {
@@ -133,7 +164,20 @@ impl System for LinuxHandheld {
             status.screen_timeout = display::timeout(&Native);
             return result;
         }
-        apply(&Native, control)?;
+        if let Control::BatterySaver(enabled) = control {
+            let result = saver::set(enabled);
+            status.saver = saver::status();
+            status.brightness = brightness_percent(&Native);
+            return result;
+        }
+        let command = if status.saver.enabled
+            && let Control::Brightness(level) = control
+        {
+            Control::Brightness(Percent::new(level.value().min(50))?)
+        } else {
+            control
+        };
+        apply(&Native, command)?;
         match control {
             Control::Brightness(_) => {
                 status.brightness = brightness_percent(&Native);
@@ -148,7 +192,8 @@ impl System for LinuxHandheld {
                 status.volume = Some(volume);
                 status.muted = muted;
             }
-            Control::Power(_)
+            Control::BatterySaver(_)
+            | Control::Power(_)
             | Control::Timezone(_)
             | Control::ReadTimezone
             | Control::Radio(_, _) => {}
@@ -250,6 +295,8 @@ fn snapshot(io: &impl Hardware) -> Status {
     let wifi_enabled = radio::read(io, super::system::Radio::Wifi).ok();
     let wifi = radio::connection(io, wifi_enabled);
     Status {
+        hardware: super::hardware::HardwareInfo::default(),
+        saver: super::system::Saver::default(),
         ip: ip(io),
         screen_timeout: display::timeout(io),
         timezone: io
@@ -284,52 +331,105 @@ fn ip(io: &impl Hardware) -> Option<std::net::Ipv4Addr> {
     })
 }
 fn battery_status(io: &impl Hardware) -> (Option<Percent>, Option<bool>, Option<bool>) {
-    if io.kernel_battery() {
-        // A bound kernel driver owns the PMIC. Malformed sysfs data must never
-        // trigger forced I2C access behind that driver's back.
-        let read = |name| io.read(name).ok();
-        let present = read("/sys/class/power_supply/axp20x-battery/present");
-        let battery = (present.as_deref().map(str::trim) == Some("1"))
-            .then(|| read("/sys/class/power_supply/axp20x-battery/capacity"))
-            .flatten()
-            .and_then(|v| v.trim().parse().ok())
-            .and_then(|v| Percent::new(v).ok());
-        let charging =
-            read("/sys/class/power_supply/axp20x-battery/status").and_then(|v| match v.trim() {
-                "Charging" => Some(true),
-                "Discharging" | "Not charging" | "Full" => Some(false),
-                _ => None,
-            });
-        let online = |path| {
-            read(path).and_then(|v| match v.trim() {
-                "0" => Some(false),
-                "1" => Some(true),
-                _ => None,
-            })
-        };
-        let usb = online("/sys/class/power_supply/axp20x-usb/online");
-        let ac = online("/sys/class/power_supply/axp20x-ac/online");
-        let power = match (usb, ac) {
-            (Some(true), _) | (_, Some(true)) => Some(true),
-            (Some(false), Some(false)) => Some(false),
-            _ => None,
-        };
-        return (battery, charging, power);
+    let supplies = io.power_supplies();
+    if io.kernel_battery() || !supplies.is_empty() {
+        return kernel_power(io, &supplies);
     }
-    let power = register(io, "0x00");
-    let charge = register(io, "0x01");
-    let battery = register(io, "0xb9")
-        .and_then(|v| Percent::new(v).ok())
-        .filter(|_| charge.is_some_and(|v| v & 0x20 != 0));
-    (
-        battery,
-        charge.map(|v| v & 0x60 == 0x60),
-        power.map(|v| v & 0x50 != 0),
-    )
+    let input = register(io, "0x00");
+    let operation = register(io, "0x01");
+    let present = operation.is_some_and(|value| value & 0x20 != 0);
+    let battery = present
+        .then(|| register(io, "0xb9"))
+        .flatten()
+        .and_then(|value| Percent::new(value).ok());
+    // The AXP209 input-status register's bit 2 is battery-current direction
+    // (into the battery), the same register and bit Linux uses for Charging.
+    let charging = present
+        .then(|| input.map(|value| value & 0x04 != 0))
+        .flatten();
+    (battery, charging, input.map(|value| value & 0x50 != 0))
 }
+
+const SUPPLY_ROOT: &str = "/sys/class/power_supply";
+
+fn supply_read(io: &impl Hardware, name: &str, property: &str) -> Option<String> {
+    io.read(&format!("{SUPPLY_ROOT}/{name}/{property}")).ok()
+}
+
+fn external_power(io: &impl Hardware, supplies: &[String]) -> Option<bool> {
+    let mut seen = false;
+    let mut unknown = false;
+    for name in supplies {
+        let kind = supply_read(io, name, "type");
+        let supported = matches!(name.as_str(), "axp20x-ac" | "axp20x-usb")
+            || kind.as_deref().is_some_and(|text| {
+                matches!(
+                    text.trim(),
+                    "Mains" | "USB" | "USB_C" | "USB_PD" | "USB_DCP" | "USB_CDP"
+                )
+            });
+        if !supported {
+            continue;
+        }
+        seen = true;
+        match supply_read(io, name, "online").as_deref().map(str::trim) {
+            Some("1") => return Some(true),
+            Some("0") => (),
+            _ => unknown = true,
+        }
+    }
+    (seen && !unknown).then_some(false)
+}
+
+fn kernel_power(
+    io: &impl Hardware,
+    supplies: &[String],
+) -> (Option<Percent>, Option<bool>, Option<bool>) {
+    let sources = if supplies.is_empty() {
+        vec!["axp20x-ac".into(), "axp20x-usb".into()]
+    } else {
+        supplies.to_vec()
+    };
+    let power = external_power(io, &sources);
+    let mut batteries = supplies
+        .iter()
+        .filter(|name| supply_read(io, name, "type").is_some_and(|kind| kind.trim() == "Battery"));
+    let name = if io.kernel_battery() {
+        "axp20x-battery"
+    } else {
+        let Some(candidate) = batteries.next() else {
+            return (None, None, power);
+        };
+        if batteries.next().is_some() {
+            return (None, None, power);
+        }
+        candidate
+    };
+    let read = |property| supply_read(io, name, property);
+    if read("present").as_deref().map(str::trim) != Some("1") {
+        return (None, None, power);
+    }
+    let battery = read("capacity")
+        .and_then(|value| value.trim().parse().ok())
+        .and_then(|value| Percent::new(value).ok());
+    let status = read("status");
+    let charging = match status.as_deref().map(str::trim) {
+        Some("Charging") => Some(true),
+        Some("Discharging" | "Not charging" | "Full") => Some(false),
+        // This exact upstream driver's CURRENT_NOW is signed: positive into
+        // the cell, negative for discharge. Unknown/zero stays unknown.
+        _ if name == "axp20x-battery" => read("current_now")
+            .and_then(|value| value.trim().parse::<i64>().ok())
+            .and_then(|current| (current != 0).then_some(current > 0)),
+        _ => None,
+    };
+    (battery, charging, power)
+}
+
 fn apply(io: &impl Hardware, control: Control) -> Result<(), String> {
     match control {
         Control::Radio(_, _) => Err("Radio control requires readback".into()),
+        Control::BatterySaver(_) => Err("Battery Saver requires a recovery journal".into()),
         Control::ScreenTimeout(seconds) => display::apply(io, seconds),
         Control::Timezone(_) | Control::ReadTimezone => {
             Err("Time zone requires an available selection".into())
@@ -365,6 +465,58 @@ fn apply(io: &impl Hardware, control: Control) -> Result<(), String> {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    #[test]
+    fn axp209_charging_falls_back_to_signed_driver_current_only_when_status_is_unknown()
+    -> Result<(), String> {
+        struct Supply {
+            status: &'static str,
+            current: &'static str,
+            online: &'static str,
+        }
+        impl Hardware for Supply {
+            fn kernel_battery(&self) -> bool {
+                true
+            }
+            fn read(&self, path: &str) -> Result<String, String> {
+                match path {
+                    "/sys/class/power_supply/axp20x-battery/present" => Ok("1".into()),
+                    "/sys/class/power_supply/axp20x-battery/capacity" => Ok("73".into()),
+                    "/sys/class/power_supply/axp20x-battery/status" => Ok(self.status.into()),
+                    "/sys/class/power_supply/axp20x-battery/current_now" => Ok(self.current.into()),
+                    "/sys/class/power_supply/axp20x-ac/online" => Ok("0".into()),
+                    "/sys/class/power_supply/axp20x-usb/online" => Ok(self.online.into()),
+                    _ => Err("Missing sample".into()),
+                }
+            }
+            fn write(&self, _: &str, _: &str) -> Result<(), String> {
+                Err("Read-only fixture".into())
+            }
+            fn command(&self, _: &str, _: &[&str]) -> Result<String, String> {
+                Err("Must not use I2C while a kernel battery is present".into())
+            }
+        }
+        let capacity = Some(Percent::new(73)?);
+        for (status, current, online, charging, power) in [
+            ("Charging", "0", "1", Some(true), Some(true)),
+            ("Unknown", "380000", "1", Some(true), Some(true)),
+            ("Unknown", "0", "1", None, Some(true)),
+            ("Unknown", "-100000", "0", Some(false), Some(false)),
+            ("Full", "2000", "1", Some(false), Some(true)),
+            ("Not charging", "0", "1", Some(false), Some(true)),
+            ("Discharging", "-160000", "0", Some(false), Some(false)),
+        ] {
+            assert_eq!(
+                battery_status(&Supply {
+                    status,
+                    current,
+                    online
+                }),
+                (capacity, charging, power)
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn kernel_battery_uses_sysfs_and_never_falls_back_to_i2c() -> Result<(), String> {
         struct Kernel {
@@ -419,6 +571,8 @@ mod tests {
         io.status = "broken";
         assert_eq!(battery_status(&io).1, None);
         io.status = "Full";
+        assert_eq!(battery_status(&io).1, None); // No cell.
+        io.present = "1";
         assert_eq!(battery_status(&io).1, Some(false));
         assert!(
             io.unexpected.borrow().is_empty(),
@@ -529,7 +683,7 @@ mod tests {
             current: "5",
             max: "10",
             writes: RefCell::default(),
-            registers: Some([0x10, 0x60, 73]),
+            registers: Some([0x14, 0x20, 73]),
         };
         let status = snapshot(&io);
         assert_eq!(status.battery, Some(Percent::new(73)?));

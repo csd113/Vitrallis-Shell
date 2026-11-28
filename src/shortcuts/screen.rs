@@ -3,6 +3,7 @@ use super::{Draft, Store, command::Mode};
 use crate::{
     app::{AppEntry, AppSource},
     layout::{Layout, Rect},
+    text_entry::KeyboardPage,
 };
 use sdl2::{
     event::{Event, WindowEvent},
@@ -45,36 +46,6 @@ enum Page {
     Remove,
     FolderMove,
     FolderDelete,
-}
-#[derive(Debug, Clone, Copy, Default)]
-enum KeyboardPage {
-    #[default]
-    Lower,
-    Upper,
-    Symbols,
-}
-impl KeyboardPage {
-    const fn keys(self) -> &'static str {
-        match self {
-            Self::Lower => "abcdefghijklmnopqrstuvwxyz0123456789 /._-",
-            Self::Upper => "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 /._-",
-            Self::Symbols => "`~!@#$%^&*()-_=+[{]}\\|;:'\",<.>/? 0123456789",
-        }
-    }
-    const fn next(self) -> Self {
-        match self {
-            Self::Lower => Self::Upper,
-            Self::Upper => Self::Symbols,
-            Self::Symbols => Self::Lower,
-        }
-    }
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Lower => "ABC",
-            Self::Upper => "#+=",
-            Self::Symbols => "abc",
-        }
-    }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
@@ -443,34 +414,16 @@ impl Desktop {
     }
     fn keyboard_targets(&self, layout: &Layout, targets: &mut Vec<(Target, String, Rect)>) {
         let scale = layout.text_scale;
-        let width = i32::from(layout.width);
-        let keys = self.keyboard_page.keys();
-        let key_width = (width).saturating_sub((16_i32).saturating_mul(scale)) / 10_i32;
-        for (key_index, key) in keys.chars().enumerate() {
-            let i = i32::try_from(key_index).unwrap_or(0_i32);
-            let key_label = if key == ' ' {
-                crate::renderer::space_legend(
-                    (key_width).saturating_sub((2_i32).saturating_mul(scale)),
-                    scale,
+        targets.extend(
+            self.keyboard_page
+                .targets(
+                    layout,
+                    72_i32.saturating_mul(scale),
+                    28_i32.saturating_mul(scale),
+                    10,
                 )
-                .to_owned()
-            } else {
-                key.to_string()
-            };
-            targets.push((
-                Target::Character(key),
-                key_label,
-                Rect {
-                    x: ((8_i32).saturating_mul(scale))
-                        .saturating_add(((i) % 10_i32).saturating_mul(key_width)),
-                    y: ((72_i32).saturating_mul(scale)).saturating_add(
-                        (((i) / 10_i32).saturating_mul(28_i32)).saturating_mul(scale),
-                    ),
-                    w: (key_width).saturating_sub((2_i32).saturating_mul(scale)),
-                    h: (26_i32).saturating_mul(scale),
-                },
-            ));
-        }
+                .map(|(ch, label, bounds)| (Target::Character(ch), label, bounds)),
+        );
     }
     pub fn targets(&self, layout: &Layout) -> Vec<(Target, String, Rect)> {
         let scale = layout.text_scale;

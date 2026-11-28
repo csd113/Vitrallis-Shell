@@ -490,29 +490,82 @@ pub fn render(
         return system::power_splash(canvas, layout, power.message());
     }
     if state.app_center.open {
-        return app_center::panel(canvas, layout, &state.app_center);
+        app_center::panel(canvas, layout, &state.app_center)?;
+    } else if state.desktop.open {
+        shortcuts::panel(canvas, layout, &state.desktop)?;
+    } else {
+        render_launcher(canvas, layout, state, icons)?;
     }
-    if state.desktop.open {
-        return shortcuts::panel(canvas, layout, &state.desktop);
+    if let Some(prompt) = &state.saver_prompt {
+        system::saver_prompt(canvas, layout, prompt)?;
     }
-    render_launcher(canvas, layout, state, icons)
+    Ok(())
 }
 
-const fn settings_title(page: crate::settings::Page) -> &'static str {
+const fn settings_title(
+    page: crate::settings::Page,
+    storage: crate::settings::StorageView,
+) -> &'static str {
     match page {
         crate::settings::Page::Home => "SETTINGS",
         crate::settings::Page::Display => "SETTINGS / DISPLAY & SOUND",
         crate::settings::Page::DateTime => "SETTINGS / DATE & TIME",
-        crate::settings::Page::Applications => "SETTINGS / APPLICATIONS",
-        crate::settings::Page::Device => "SETTINGS / DEVICE",
+        crate::settings::Page::Applications => "SETTINGS / BACKGROUND APPS",
+        crate::settings::Page::KeepRunning => "SETTINGS / KEEP APPS RUNNING",
+        crate::settings::Page::Power => "SETTINGS / POWER",
+        crate::settings::Page::Device => "SETTINGS / SCREEN & STARTUP",
+        crate::settings::Page::HomeTitle => "SETTINGS / HOME TITLE",
         crate::settings::Page::Timezones => "SETTINGS / TIME ZONE",
         crate::settings::Page::Updates => "SETTINGS / SOFTWARE UPDATES",
-        crate::settings::Page::Storage => "SETTINGS / STORAGE",
+        crate::settings::Page::Storage => match storage {
+            crate::settings::StorageView::Overview => "SETTINGS / STORAGE",
+            crate::settings::StorageView::Categories => "SETTINGS / STORAGE DETAILS",
+            crate::settings::StorageView::Apps | crate::settings::StorageView::App(_) => {
+                "SETTINGS / APP STORAGE"
+            }
+        },
         crate::settings::Page::Wireless => "SETTINGS / WIRELESS",
         crate::settings::Page::Tor => "SETTINGS / TOR",
         crate::settings::Page::TorDetails => "TOR / DETAILS",
         crate::settings::Page::About => "SETTINGS / ABOUT",
     }
+}
+
+fn launcher_heading(canvas: &mut Screen, layout: &Layout, state: &Launcher) -> Result<(), String> {
+    let title = Rect {
+        h: layout.title.h / 2_i32,
+        ..layout.title
+    };
+    let (heading, heading_bounds): (std::borrow::Cow<'_, str>, Rect) = if state.settings.open {
+        (
+            settings_title(state.settings.page, state.settings.storage_view).into(),
+            title,
+        )
+    } else if let Some(name) = state
+        .folder
+        .as_ref()
+        .and_then(|id| state.folders.names.get(id))
+    {
+        (format!("APPS / {name}").into(), title)
+    } else {
+        // A long user title must never draw over either paging affordance.
+        let side = layout.previous.w.max(layout.next.w);
+        (
+            state.settings.home_title.as_str().into(),
+            Rect {
+                x: title.x.saturating_add(side),
+                w: title.w.saturating_sub(side.saturating_mul(2)),
+                ..title
+            },
+        )
+    };
+    text(
+        canvas,
+        &heading,
+        heading_bounds,
+        layout.text_scale,
+        theme::ACCENT,
+    )
 }
 
 fn render_launcher(
@@ -534,26 +587,7 @@ fn render_launcher(
         canvas.copy(wallpaper, None, None)?;
     }
     chrome(canvas, layout)?;
-    text(
-        canvas,
-        &if state.settings.open {
-            settings_title(state.settings.page).into()
-        } else if let Some(name) = state
-            .folder
-            .as_ref()
-            .and_then(|id| state.folders.names.get(id))
-        {
-            format!("APPS / {name}")
-        } else {
-            "VITRALLIS".into()
-        },
-        Rect {
-            h: layout.title.h / 2,
-            ..layout.title
-        },
-        layout.text_scale,
-        theme::ACCENT,
-    )?;
+    launcher_heading(canvas, layout, state)?;
     let system_icons = icons
         .get((state.apps.len()).saturating_add(1_usize)..)
         .unwrap_or(&[]);
@@ -1561,8 +1595,30 @@ mod system_tests {
         let scene_creator = canvas.texture_creator();
         let textures = artwork(&scene_creator, &state);
         capture(&mut canvas, &layout, &state, &textures, output, "system")?;
+        saver_samples(&mut canvas, &layout, &mut state, &textures, output)?;
         state.settings.page(crate::settings::Page::Device);
         capture(&mut canvas, &layout, &state, &textures, output, "device")?;
+        state.settings.startup_splash = crate::preferences::StartupSplash(false);
+        state.settings.selected = 2;
+        capture(
+            &mut canvas,
+            &layout,
+            &state,
+            &textures,
+            output,
+            "device-splash-off",
+        )?;
+        state.settings.page(crate::settings::Page::HomeTitle);
+        state.settings.title_draft = "csd113's PocketCHIP".into();
+        capture(
+            &mut canvas,
+            &layout,
+            &state,
+            &textures,
+            output,
+            "home-title-editor",
+        )?;
+        state.settings.startup_splash = crate::preferences::StartupSplash(true);
         preferences_sample(&mut canvas, &layout, &mut state, &textures, output)?;
         state.settings.page(crate::settings::Page::DateTime);
         capture(&mut canvas, &layout, &state, &textures, output, "datetime")?;
@@ -1575,12 +1631,68 @@ mod system_tests {
         capture(&mut canvas, &layout, &state, &textures, output, "updates")?;
         update_samples(&mut canvas, &layout, &mut state, &textures, output, (w, h))?;
         state.settings.page(crate::settings::Page::About);
+        state.settings.status.hardware = crate::platform::hardware::HardwareInfo {
+            cpu: Some("ARM Cortex-A8".into()),
+            cpu_speed: Some("1008 MHz (max)".into()),
+            gpu: Some("Arm Mali-400".into()),
+        };
+        state.settings.renderer = "software".into();
         capture(&mut canvas, &layout, &state, &textures, output, "about")?;
         control_focus_samples(&mut canvas, &layout, &mut state, &textures, output)?;
         state.settings.page(crate::settings::Page::Timezones);
         capture(&mut canvas, &layout, &state, &textures, output, "zones")?;
         footer_focus_samples(&mut canvas, &layout, &mut state, &textures, output)?;
         system_overlay_samples(&mut canvas, &layout, &mut state, output)
+    }
+
+    fn saver_samples(
+        canvas: &mut Screen,
+        layout: &Layout,
+        state: &mut Launcher,
+        textures: &[Option<Texture<'_>>],
+        output: &std::path::Path,
+    ) -> Result<(), String> {
+        let original = state.settings.status.clone();
+        state.settings.status.charging = Some(false);
+        state.settings.status.external_power = Some(false);
+        state.settings.status.clock = Some("23:59".into());
+        state.settings.status.ip = Some(std::net::Ipv4Addr::new(192, 168, 100, 234));
+        state.settings.page(crate::settings::Page::Power);
+        capture(canvas, layout, state, textures, output, "power-off")?;
+        state.settings.status.saver.enabled = true;
+        state.settings.status.saver.screen = "Capped at 50%".into();
+        state.settings.status.saver.cpu = "Unavailable: permission denied".into();
+        capture(canvas, layout, state, textures, output, "power-saver")?;
+        state.settings.status.external_power = Some(true);
+        capture(
+            canvas,
+            layout,
+            state,
+            textures,
+            output,
+            "power-saver-plugged",
+        )?;
+        state.settings.status.charging = Some(true);
+        capture(
+            canvas,
+            layout,
+            state,
+            textures,
+            output,
+            "power-saver-charging",
+        )?;
+        state.settings.cancel();
+        let session = crate::process::Session::fixture("Notepad");
+        state.saver_prompt = Some(crate::saver_prompt::Prompt::new(
+            session,
+            "Notepad".into(),
+            std::time::Instant::now(),
+        ));
+        capture(canvas, layout, state, textures, output, "saver-countdown")?;
+        state.saver_prompt = None;
+        state.settings.show();
+        state.settings.status = original;
+        Ok(())
     }
 
     /// Each actionable row must show focus at the same bounds used for input.
@@ -1671,7 +1783,28 @@ mod system_tests {
         output: &std::path::Path,
     ) -> Result<(), String> {
         state.settings.page(crate::settings::Page::Applications);
-        state.settings.policy_apps = vec![("io.vitrallis.notepad".into(), "Notepad".into())];
+        state.settings.set_policy_apps(
+            [
+                ("io.vitrallis.notepad", "Notepad"),
+                ("io.vitrallis.terminal", "Terminal"),
+                ("io.vitrallis.files", "Files"),
+                ("io.sample.files", "Files"),
+                ("io.sample.media", "Media Carousel"),
+            ]
+            .into_iter()
+            .map(|(id, name)| (id.into(), name.into()))
+            .collect(),
+        );
+        let _checked = state
+            .settings
+            .policy
+            .essential
+            .insert("io.vitrallis.files".into());
+        let _checked_also = state
+            .settings
+            .policy
+            .essential
+            .insert("io.vitrallis.notepad".into());
         state.settings.policy.background_seconds = 300;
         state.settings.policy.ampm = true;
         let original_clock = state.preferences.ampm;
@@ -1684,6 +1817,8 @@ mod system_tests {
                 layout.width, layout.height
             )),
         )?;
+        state.settings.page(crate::settings::Page::KeepRunning);
+        capture(canvas, layout, state, textures, output, "keep-running")?;
         state.preferences.ampm = original_clock;
         Ok(())
     }

@@ -374,11 +374,11 @@ impl Manager {
                 )? {
                     let destination = PathBuf::from(target);
                     if action == 5 {
-                        copy(ui, path, destination)?;
-                    } else {
-                        files::move_entry(&path, &destination).map_err(|e| {
-                            format!("{e}\nAcross filesystems: Copy, verify, then Delete.")
-                        })?;
+                        transfer(ui, Transfer::Copy(path, destination))?;
+                    } else if let Some(plan) =
+                        files::begin_move(&path, &destination).map_err(|error| error.to_string())?
+                    {
+                        transfer(ui, Transfer::Move(plan))?;
                     }
                 }
             }
@@ -403,15 +403,23 @@ struct Progress {
     changed: bool,
     result: Option<Result<(), String>>,
 }
-fn copy(ui: &mut Ui, source: PathBuf, destination: PathBuf) -> Result<(), String> {
+enum Transfer {
+    Copy(PathBuf, PathBuf),
+    Move(files::CrossFileMove),
+}
+
+fn transfer(ui: &mut Ui, operation: Transfer) -> Result<(), String> {
+    let moving = matches!(&operation, Transfer::Move(_));
     let state = Arc::new(Mutex::new(Progress::default()));
     let output = Arc::clone(&state);
+    let control = Arc::new(files::TransferControl::default());
+    let worker_control = Arc::clone(&control);
     let sender = ui.sdl.event()?.event_sender();
     let worker = std::thread::Builder::new()
-        .name("files-copy".into())
+        .name("files-transfer".into())
         .spawn(move || {
             let mut last = Instant::now();
-            let result = files::copy_entry(&source, &destination, &mut |bytes| {
+            let mut progress = |bytes| {
                 if last.elapsed() >= Duration::from_millis(100) {
                     last = Instant::now();
                     if let Ok(mut progress_update) = output.lock() {
@@ -429,8 +437,17 @@ fn copy(ui: &mut Ui, source: PathBuf, destination: PathBuf) -> Result<(), String
                         }
                     }
                 }
-            })
-            .map_err(|e| e.to_string());
+            };
+            let result = match operation {
+                Transfer::Move(plan) => plan.finish(&worker_control, &mut progress),
+                Transfer::Copy(source, destination) => files::copy_entry_controlled(
+                    &source,
+                    &destination,
+                    &worker_control,
+                    &mut progress,
+                ),
+            }
+            .map_err(|error| error.to_string());
             match output.lock() {
                 Ok(mut completed) => completed.result = Some(result),
                 Err(error) => eprintln!("Copy completion state unavailable: {error}"),
@@ -440,41 +457,72 @@ fn copy(ui: &mut Ui, source: PathBuf, destination: PathBuf) -> Result<(), String
             }
         })
         .map_err(|e| e.to_string())?;
+    let result = transfer_progress(ui, &state, &control, moving);
+    if result.is_err() {
+        let _requested = control.cancel();
+    }
+    worker
+        .join()
+        .map_err(|payload| format!("Transfer worker stopped: {payload:?}"))?;
+    result
+}
+
+fn transfer_progress(
+    ui: &mut Ui,
+    state: &Mutex<Progress>,
+    control: &files::TransferControl,
+    moving: bool,
+) -> Result<(), String> {
     loop {
         let mut shared = state
             .lock()
             .map_err(|error| format!("Copy worker state unavailable: {error}"))?;
         if let Some(result) = shared.result.take() {
             drop(shared);
-            worker
-                .join()
-                .map_err(|payload| format!("Copy worker stopped: {payload:?}"))?;
             return result;
         }
         let bytes = shared.bytes;
         shared.changed = false;
         drop(shared);
         ui.clear();
-        ui.header("Copying", &format!("{bytes} bytes copied"))?;
+        ui.header(
+            if moving { "Moving" } else { "Copying" },
+            &format!("{bytes} bytes copied"),
+        )?;
+        let can_cancel = !control.cancelling() && !control.committing();
+        let message = if control.cancelling() {
+            "Cancelling. Leaving the original in place."
+        } else if control.committing() {
+            "Finishing. The transfer can no longer be cancelled."
+        } else if moving {
+            "The copy is checked before removing the original."
+        } else {
+            "The destination appears only when the copy is complete."
+        };
         ui.text(
-            "Publishing only when complete",
+            message,
             8,
             ui.header_height().saturating_add(16),
             ui.width.saturating_sub(16),
             vitrallis_native::theme::TEXT,
         )?;
-        ui.text(
-            "Please wait before closing Files",
-            8,
-            ui.header_height()
-                .saturating_add(ui.line())
-                .saturating_add(16),
-            ui.width.saturating_sub(16),
-            vitrallis_native::theme::MUTED,
-        )?;
+        if can_cancel {
+            ui.buttons(&["Cancel"], Some(0))?;
+        }
         ui.present();
-        // Copy publishes atomically and must finish before accepting another action.
-        let _deferred_input = ui.wait()?;
+        let input = ui.wait()?;
+        if can_cancel
+            && (matches!(
+                input,
+                Input::Close
+                    | Input::Key(
+                        Keycode::Escape | Keycode::Return | Keycode::KpEnter | Keycode::Space,
+                        _
+                    )
+            ) || matches!(input, Input::Click(x, y) if ui.button_at(x, y, 1) == Some(0)))
+        {
+            let _requested = control.cancel();
+        }
     }
 }
 

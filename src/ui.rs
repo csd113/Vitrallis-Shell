@@ -18,6 +18,10 @@ mod relaunch;
 
 /// Restore persisted shell preferences while keeping diagnostics in the log.
 fn restore_shell_preferences(state: &mut Launcher) {
+    state.settings.home_title = crate::preferences::HomeTitle::load().unwrap_or_else(|error| {
+        eprintln!("level=warn event=home_title_load message={error:?}");
+        crate::preferences::HomeTitle::default()
+    });
     match crate::preferences::Policy::load(state.preferences.ampm) {
         Ok(policy) => state.settings.policy = policy,
         Err(error) => {
@@ -64,9 +68,15 @@ pub fn run(platform: &impl Platform, config: &Config) -> Result<(), String> {
     let font_creator = raw_canvas.texture_creator();
     let mut canvas = Screen::new(raw_canvas, &font_creator)?;
     eprintln!("{info}");
-    let boot_layout = window_layout(&canvas)?;
-    let animated = config.mode == crate::config::Mode::Launch && config.screenshot.is_none();
-    let catalog = if config.mode == crate::config::Mode::Launch && config.screenshot.is_none() {
+    let startup_splash = crate::preferences::StartupSplash::load().unwrap_or_else(|error| {
+        eprintln!("level=warn event=startup_splash_load message={error:?}");
+        crate::preferences::StartupSplash::default()
+    });
+    let animated = startup_splash.0
+        && config.mode == crate::config::Mode::Launch
+        && config.screenshot.is_none();
+    let catalog = if animated {
+        let boot_layout = window_layout(&canvas)?;
         let Some(catalog) = crate::boot::load(&sdl, &mut canvas, &boot_layout, || {
             crate::discovery::load(config)
         })?
@@ -89,6 +99,7 @@ pub fn run(platform: &impl Platform, config: &Config) -> Result<(), String> {
     let layout = window_layout(&canvas)?;
     let mut state = Launcher::new(catalog.apps, layout.columns, layout.tiles.len())?;
     state.preferences = catalog.preferences;
+    state.settings.startup_splash = startup_splash;
     restore_shell_preferences(&mut state);
     state.rebuild_view(None);
     if !catalog.diagnostics.is_empty() {
@@ -97,6 +108,11 @@ pub fn run(platform: &impl Platform, config: &Config) -> Result<(), String> {
             state.status = "NO APPS - CHECK CONFIG / LOG".into();
         }
     }
+    state.settings.active_gpu = info
+        .gl
+        .as_ref()
+        .filter(|gl| info.accelerated() && !info.software() && !gl.software())
+        .and_then(|gl| crate::platform::hardware::identity(&gl.renderer));
     state.renderer_info = Some(info);
     state.settings.renderer =
         state
@@ -322,6 +338,8 @@ impl<P: Platform> Heartbeat<'_, '_, '_, P> {
             return Ok(());
         }
         self.dirty |= refresh_system(self.worker, &mut self.state.settings);
+        let saver = self.state.settings.status.saver.enabled;
+        self.dirty |= self.state.app_center.defer_catalog(saver);
         if refresh_app_center(self.sdl, self.config, self.state, &mut self.dirty)? {
             self.textures.refresh(self.creator, self.state);
             self.dirty = true;
@@ -335,14 +353,16 @@ impl<P: Platform> Heartbeat<'_, '_, '_, P> {
             self.textures,
             self.child,
         )?;
-        self.dirty |= open_native(
-            self.broker,
-            self.canvas,
-            self.layout,
-            self.state,
-            self.textures,
-            self.child,
-        )?;
+        if !saver || self.child.owned_session().is_none() {
+            self.dirty |= open_native(
+                self.broker,
+                self.canvas,
+                self.layout,
+                self.state,
+                self.textures,
+                self.child,
+            )?;
+        }
         self.dirty |= self.refresh_relaunch();
         Ok(())
     }
@@ -400,6 +420,9 @@ impl<P: Platform> Heartbeat<'_, '_, '_, P> {
                 self.desktop_input.clear();
                 self.state.settings.clear_pointer();
                 self.state.app_center.lost_focus();
+                if let Some(prompt) = &mut self.state.saver_prompt {
+                    prompt.clear_pointer();
+                }
             }
         }
         self.dirty |= exposed(&event);
@@ -412,6 +435,9 @@ impl<P: Platform> Heartbeat<'_, '_, '_, P> {
             }
         ) {
             self.child.stop_focus_retry();
+            if let Some(prompt) = &mut self.state.saver_prompt {
+                prompt.clear_pointer();
+            }
         }
         self.dirty |= window_focus(&event, self.state, self.pointer, &mut self.accept_after);
         if self.relaunch.active() {
@@ -420,6 +446,16 @@ impl<P: Platform> Heartbeat<'_, '_, '_, P> {
             self.pointer.clear();
             self.desktop_input.clear();
             self.state.settings.clear_pointer();
+            return Ok(Flow::Continue);
+        }
+        if Instant::now() >= self.accept_after
+            && let Some(prompt) = &mut self.state.saver_prompt
+        {
+            let (changed, decision) = prompt.event(&event, self.layout);
+            self.dirty |= changed;
+            if let Some(action) = decision {
+                saver_decision(self.state, self.child, action, Instant::now());
+            }
             return Ok(Flow::Continue);
         }
         if Instant::now() >= self.accept_after {
@@ -432,7 +468,9 @@ impl<P: Platform> Heartbeat<'_, '_, '_, P> {
                 }
                 self.dirty |= panel_input(&event);
             } else {
-                self.dirty |= terminate_selected(&event, self.state, self.child);
+                if !self.state.settings.status.saver.enabled {
+                    self.dirty |= terminate_selected(&event, self.state, self.child);
+                }
                 let (action, system_changed) =
                     translate_action(&event, self.layout, self.state, self.pointer, self.worker);
                 self.dirty |= system_changed;
@@ -741,12 +779,82 @@ fn poll_children(
     }
 }
 
+fn saver_decision(
+    state: &mut Launcher,
+    child: &mut ProcessSet,
+    action: crate::saver_prompt::Decision,
+    now: Instant,
+) {
+    use crate::saver_prompt::Decision;
+    let Some(prompt) = &mut state.saver_prompt else {
+        return;
+    };
+    if !child.contains_session(&prompt.session) {
+        state.saver_prompt = None;
+        return;
+    }
+    match action {
+        Decision::Return => {
+            let result = child.return_to_session(&prompt.session);
+            match result {
+                Ok(()) => {
+                    let name = prompt.name.clone();
+                    state.saver_prompt = None;
+                    state.launched(&name);
+                }
+                Err(error) => prompt.fail(error),
+            }
+        }
+        Decision::Close => match child.request_saver_close(&prompt.session) {
+            Ok(()) => prompt.requested(now),
+            Err(error) => prompt.fail(error),
+        },
+    }
+}
+
+fn refresh_saver(state: &mut Launcher, child: &mut ProcessSet, now: Instant) -> bool {
+    let enabled = state.settings.status.saver.enabled;
+    child.saver(enabled);
+    if !enabled {
+        return state.saver_prompt.take().is_some();
+    }
+    let exited = state
+        .saver_prompt
+        .as_ref()
+        .is_some_and(|prompt| !child.contains_session(&prompt.session));
+    if exited {
+        state.saver_prompt = None;
+    }
+    if state.saver_prompt.is_none()
+        && state.phase == Phase::Ready
+        && let Some(session) = child.owned_session()
+    {
+        let label = session.name.clone();
+        state.saver_prompt = Some(crate::saver_prompt::Prompt::new(session, label, now));
+        return true;
+    }
+    let Some(prompt) = &mut state.saver_prompt else {
+        return exited;
+    };
+    let (changed, decision) = prompt.tick(now);
+    if let Some(action) = decision {
+        saver_decision(state, child, action, now);
+    }
+    changed || exited
+}
+
 fn refresh_shell(state: &mut Launcher, child: &mut ProcessSet) -> bool {
     state.preferences.ampm = state.settings.policy.ampm;
+    let now = Instant::now();
+    let saver_changed = refresh_saver(state, child, now);
     if state.phase == Phase::Ready {
         child.returned_home();
     }
-    let stopped = child.background_policy(&state.settings.policy, Instant::now());
+    let stopped = if state.settings.status.saver.enabled {
+        Vec::new()
+    } else {
+        child.background_policy(&state.settings.policy, now)
+    };
     for id in &stopped {
         let _removed_app_state = state.app_states.remove(id);
     }
@@ -774,7 +882,8 @@ fn refresh_shell(state: &mut Launcher, child: &mut ProcessSet) -> bool {
         state.status = format!("Waiting for Tor: {}", snapshot.state.label());
     }
     state.settings.tor = snapshot;
-    let dirty = (tor_changed && (state.settings.open || child.waiting_for_tor()))
+    let dirty = saver_changed
+        | (tor_changed && (state.settings.open || child.waiting_for_tor()))
         | refresh_timezone(state, child)
         | refresh_focus(child, state);
     // Restore deliberately waits for a quiescent session: no owned apps, App
@@ -801,6 +910,9 @@ fn launch_from_center(
     textures: &[Option<sdl2::render::Texture<'_>>],
     child: &mut ProcessSet,
 ) -> Result<bool, String> {
+    if state.saver_prompt.is_some() {
+        return Ok(false);
+    }
     let Some(id) = state.app_center.launch.take() else {
         return Ok(false);
     };
@@ -864,9 +976,10 @@ fn refresh_app_center(
         false
     };
     let input = sdl.video()?.text_input();
-    if (state.app_center.editing() || state.desktop.editing()) && !input.is_active() {
+    let editing = state.app_center.editing() || state.desktop.editing() || state.settings.editing();
+    if editing && !input.is_active() {
         input.start();
-    } else if !state.app_center.editing() && !state.desktop.editing() && input.is_active() {
+    } else if !editing && input.is_active() {
         input.stop();
     }
     Ok(artwork_changed)
@@ -1176,6 +1289,48 @@ const fn panel_input(event: &Event) -> bool {
     )
 }
 
+// Settings presses only store a contact except for live sliders. The caller
+// separately compares visible focus/preview and retains any submitted control.
+const fn settings_display_event(event: &Event, editing: bool) -> bool {
+    matches!(
+        event,
+        Event::KeyDown {
+            keycode: _,
+            keymod: _,
+            repeat: false,
+            timestamp: _,
+            window_id: _,
+            scancode: _
+        } | Event::FingerUp {
+            timestamp: _,
+            touch_id: _,
+            finger_id: _,
+            x: _,
+            y: _,
+            dx: _,
+            dy: _,
+            pressure: _
+        }
+    ) || matches!(
+        event, Event::MouseButtonUp { which, timestamp: _, window_id: _, mouse_btn: sdl2::mouse::MouseButton::Left, clicks: _, x: _, y: _ } if *which != u32::MAX
+    ) || (editing
+        && matches!(
+            event,
+            Event::TextInput {
+                timestamp: _,
+                window_id: _,
+                text: _
+            } | Event::KeyDown {
+                keycode: Some(Keycode::Backspace),
+                keymod: _,
+                repeat: true,
+                timestamp: _,
+                window_id: _,
+                scancode: _
+            }
+        ))
+}
+
 fn translate_action(
     event: &Event,
     layout: &Layout,
@@ -1196,12 +1351,13 @@ fn translate_action(
         .any(|app| app.is_system_settings() && app.unavailable.is_none());
     if state.settings.open {
         let pointer_before = state.settings.pointer_visual();
+        let editing = state.settings.editing();
         let request = state.settings.event(event, layout);
+        let dirty = request.is_some()
+            || pointer_before != state.settings.pointer_visual()
+            || settings_display_event(event, editing);
         submit_setting(request, worker, &mut state.settings);
-        return (
-            None,
-            panel_input(event) || pointer_before != state.settings.pointer_visual(),
-        );
+        return (None, dirty);
     }
     let action = pointer.action(event, layout, state.visible_count());
     if action == Some(Action::System) {
@@ -1252,7 +1408,11 @@ fn refresh_system(
         dirty |= settings.pending != worker.pending;
         settings.pending = worker.pending;
         if worker.stale() && settings.system_state != crate::settings::SystemState::Stale {
-            settings.status = crate::platform::system::Status::default();
+            let saver = std::mem::take(&mut settings.status.saver);
+            settings.status = crate::platform::system::Status {
+                saver,
+                ..crate::platform::system::Status::default()
+            };
             settings.system_state = crate::settings::SystemState::Stale;
             dirty = true;
         }
@@ -1326,6 +1486,7 @@ fn submit_setting(
                 | Control::ScreenTimeout(_)
                 | Control::Timezone(_)
                 | Control::ReadTimezone
+                | Control::BatterySaver(_)
                 | Control::Radio(_, _) => None,
             };
             if let Some((index, value)) = slider
@@ -1351,7 +1512,8 @@ fn submit_setting(
                     | Control::Brightness(_)
                     | Control::Volume(_)
                     | Control::Power(_)
-                    | Control::ScreenTimeout(_) => {}
+                    | Control::ScreenTimeout(_)
+                    | Control::BatterySaver(_) => {}
                 }
                 settings.applying = match command {
                     Control::Brightness(value) => Some((0, value)),
@@ -1360,6 +1522,7 @@ fn submit_setting(
                     | Control::ScreenTimeout(_)
                     | Control::Timezone(_)
                     | Control::ReadTimezone
+                    | Control::BatterySaver(_)
                     | Control::Radio(_, _) => None,
                 };
             }
@@ -1740,6 +1903,93 @@ mod tests {
                 .is_some_and(|last| last.duration_since(start) < Duration::from_millis(500)),
             "idle home and Tor Settings must not redraw after startup settles"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn settings_tap_redraws_on_visible_change_not_on_press() -> Result<(), String> {
+        use sdl2::mouse::MouseButton;
+        let _guard = crate::test_support::sdl_lock();
+        assert!(
+            sdl2::hint::set("SDL_VIDEODRIVER", "dummy")
+                || sdl2::hint::get("SDL_VIDEODRIVER").as_deref() == Some("dummy")
+        );
+        let sdl = sdl2::init()?;
+        let video = sdl.video()?;
+        let size = (480, 272);
+        let window = video
+            .window("Settings redraw", size.0, size.1)
+            .hidden()
+            .build()
+            .map_err(|error| error.to_string())?;
+        let raw = window
+            .into_canvas()
+            .software()
+            .build()
+            .map_err(|error| error.to_string())?;
+        let creator = raw.texture_creator();
+        let mut canvas = Screen::new(raw, &creator)?;
+        let layout = Layout::home(480, 272)?;
+        let mut state = Launcher::new(Vec::new(), 3, 6)?;
+        state.settings.show();
+        let mut pointer = PointerInput::default();
+        let return_to_overview = Event::KeyDown {
+            timestamp: 0,
+            window_id: 0,
+            keycode: Some(Keycode::Escape),
+            scancode: None,
+            keymod: sdl2::keyboard::Mod::NOMOD,
+            repeat: false,
+        };
+        let mut counts = [0_u64; 3];
+        crate::renderer::performance::reset();
+        for _ in 0_usize..24 {
+            let events = [
+                Event::MouseButtonDown {
+                    timestamp: 0,
+                    window_id: 0,
+                    which: 0,
+                    mouse_btn: MouseButton::Left,
+                    clicks: 1,
+                    x: 100_i32,
+                    y: 65_i32,
+                },
+                Event::MouseButtonUp {
+                    timestamp: 0,
+                    window_id: 0,
+                    which: 0,
+                    mouse_btn: MouseButton::Left,
+                    clicks: 1,
+                    x: 100_i32,
+                    y: 65_i32,
+                },
+                return_to_overview.clone(),
+            ];
+            for ((event, count), page) in events.iter().zip(&mut counts).zip([
+                crate::settings::Page::Home,
+                crate::settings::Page::Display,
+                crate::settings::Page::Home,
+            ]) {
+                let (action, dirty) =
+                    translate_action(event, &layout, &mut state, &mut pointer, &mut None);
+                assert!(action.is_none());
+                assert_eq!(state.settings.page, page);
+                if dirty {
+                    render(&mut canvas, &layout, &state, &[])?;
+                    canvas.present();
+                    *count = count.saturating_add(1);
+                }
+            }
+        }
+        let frames = crate::renderer::performance::snapshot().frames;
+        eprintln!(
+            "settings_tap_open_back: press={} release={} back={} frames={frames}",
+            counts.first().unwrap_or(&0),
+            counts.get(1).unwrap_or(&0),
+            counts.get(2).unwrap_or(&0)
+        );
+        assert_eq!(counts, [0, 24, 24]);
+        assert_eq!(frames, 48);
         Ok(())
     }
 

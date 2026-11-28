@@ -13,10 +13,10 @@ pub struct AppUsage {
 }
 pub const PARTS: [&str; 5] = [
     "Application files",
-    "Runtime / dependencies",
+    "Private runtime",
     "App cache",
-    "User documents / media",
-    "Internal settings / state",
+    "Documents / media",
+    "Settings / state",
 ];
 
 pub fn installed(
@@ -67,27 +67,33 @@ pub fn installed(
                 BTreeSet::new()
             }
         };
-        let scan_issue = scanner.walk(&root, false, &mut |path, bytes| {
+        scanner.walk(&root, false, &mut |path, entry| {
             let relative = path.strip_prefix(&root).unwrap_or(path);
             let index = category(relative, &owned);
-            if let Some(relative_name) = relative.to_str() {
-                let _was_owned = owned.remove(relative_name);
-            }
-            if let Some(part) = parts.get_mut(index) {
-                part.bytes = part.bytes.saturating_add(bytes);
-            } else {
-                for part in &mut parts {
-                    part.fail("Invalid storage category");
+            match entry {
+                Ok(bytes) => {
+                    if let Some(relative_name) = relative.to_str() {
+                        let _was_owned = owned.remove(relative_name);
+                    }
+                    if let Some(part) = parts.get_mut(index) {
+                        part.bytes = part.bytes.saturating_add(bytes);
+                    }
+                }
+                // If the whole app root is unreadable, no classification is reliable.
+                Err(error) if relative.as_os_str().is_empty() => {
+                    for part in &mut parts {
+                        part.fail(error);
+                    }
+                }
+                Err(error) => {
+                    if let Some(part) = parts.get_mut(index) {
+                        part.fail(error);
+                    }
                 }
             }
         });
         if !owned.is_empty() {
             parts[0].fail("Some installed files are missing or unreadable");
-        }
-        if let Some(scan_error) = scan_issue {
-            for part in &mut parts {
-                part.fail(&scan_error);
-            }
         }
         for path in managed_locations(loc, &id, receipt.as_ref().ok().and_then(Option::as_ref)) {
             parts[4].add(&scanner.measure(&path, true));
@@ -95,7 +101,7 @@ pub fn installed(
         if !scanner.stopped() {
             desktop_files(loc, &id, scanner, &mut parts[0]);
         }
-        user_locations(loc, &id, scanner, &mut parts)?;
+        user_locations(loc, &id, loc.app_data(&id), scanner, &mut parts);
         let total = aggregate(parts.iter());
         let icon = if scanner.stopped() {
             None
@@ -121,33 +127,48 @@ const CAROUSEL: &str = "io.vitrallis.mediacarousel";
 fn user_locations(
     loc: &Locations,
     id: &str,
+    data_path: Result<PathBuf, String>,
     scanner: &mut Scanner<'_>,
     parts: &mut [Size; 5],
-) -> Result<(), String> {
-    let documents = vitrallis_native::paths::documents(&loc.home, id).map_err(|e| e.to_string())?;
-    parts[3].add(&scanner.measure(&documents, true));
-    let data = loc.app_data(id)?;
-    if id == CAROUSEL {
-        for directory in ["media", "uploads"] {
-            parts[3].add(&scanner.measure(&data.join(directory), true));
+) {
+    match data_path {
+        Ok(data) => {
+            parts[3].add(&scanner.measure(&data.join("Documents"), true));
+            if id == CAROUSEL {
+                for directory in ["media", "uploads"] {
+                    parts[3].add(&scanner.measure(&data.join(directory), true));
+                }
+            }
+            parts[4].add(&scanner.measure(&data, true));
+        }
+        Err(error) => {
+            parts[3].fail(&error);
+            parts[4].fail(error);
         }
     }
-    parts[4].add(&scanner.measure(&data, true));
-    let cache =
-        std::env::var_os("XDG_CACHE_HOME").map_or_else(|| loc.home.join(".cache"), PathBuf::from);
+    let cache = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| loc.home.join(".cache"));
     parts[2].add(&scanner.measure(&cache.join(id), true));
-    Ok(())
 }
 
-/// Include bundled native applications using the same allocation scanner.
-pub fn native(loc: &Locations, scanner: &mut Scanner<'_>) -> Result<Vec<AppUsage>, String> {
+/// Include installed bundled native applications using the same allocation scanner.
+pub fn native(loc: &Locations, scanner: &mut Scanner<'_>) -> Vec<AppUsage> {
     let mut apps = Vec::new();
     for app in vitrallis_native::APPLICATIONS {
-        let mut parts = std::array::from_fn(|_| Size::default());
-        if let Ok(path) = vitrallis_native::companion(app.executable) {
-            parts[0] = scanner.measure(&path, true);
+        let Ok(path) = vitrallis_native::companion(app.executable) else {
+            continue;
+        };
+        if path
+            .symlink_metadata()
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        {
+            continue;
         }
-        user_locations(loc, app.id, scanner, &mut parts)?;
+        let mut parts = std::array::from_fn(|_| Size::default());
+        parts[0] = scanner.measure(&path, false);
+        user_locations(loc, app.id, loc.legacy_data(app.id), scanner, &mut parts);
         apps.push(AppUsage {
             id: app.id.into(),
             name: app.name.into(),
@@ -156,7 +177,54 @@ pub fn native(loc: &Locations, scanner: &mut Scanner<'_>) -> Result<Vec<AppUsage
             parts,
         });
     }
-    Ok(apps)
+    apps
+}
+
+/// Count only marked Documents/Apps folders; unmanaged siblings are out of scope.
+pub fn retained(loc: &Locations, scanner: &mut Scanner<'_>) -> (Size, Size) {
+    let mut programs = scanner.measure(&loc.legacy_apps(), true);
+    let mut data = scanner.measure(&loc.home.join("Documents/Vitrallis/AppData"), true);
+    let base = loc.apps();
+    let list = super::storage::safe(&base).and_then(|()| match std::fs::read_dir(&base) {
+        Ok(entries) => Ok(Some(entries)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("List apps at {}: {error}", base.display())),
+    });
+    match list {
+        Ok(Some(entries)) => {
+            for (index, entry) in entries.enumerate() {
+                if index >= 1000 || scanner.stopped() {
+                    programs.fail("Scan limit reached");
+                    data.fail("Scan limit reached");
+                    break;
+                }
+                match entry.map_err(|error| error.to_string()).and_then(|item| {
+                    let name = item.file_name();
+                    let Some(id) = name.to_str().filter(|id| metadata::identity(id).is_ok()) else {
+                        return Ok(None);
+                    };
+                    let path = item.path();
+                    super::layout::claim_present(&path, id).map(|claimed| claimed.then_some(path))
+                }) {
+                    Ok(Some(path)) => {
+                        programs.add(&scanner.measure(&path.join("Program"), true));
+                        data.add(&scanner.measure(&path.join("Data"), true));
+                    }
+                    Ok(None) => (),
+                    Err(error) => {
+                        programs.fail(&error);
+                        data.fail(error);
+                    }
+                }
+            }
+        }
+        Ok(None) => (),
+        Err(error) => {
+            programs.fail(&error);
+            data.fail(error);
+        }
+    }
+    (programs, data)
 }
 
 fn category(path: &std::path::Path, owned: &BTreeSet<String>) -> usize {
@@ -237,7 +305,7 @@ mod tests {
     use std::{fs, sync::atomic::AtomicBool};
 
     fn installed_fixture(loc: &Locations, id: &str, rust: bool) -> Result<(), String> {
-        let root = loc.apps().join(id);
+        let root = loc.legacy_apps().join(id);
         let runtime = if rust {
             "runtime = \"rust\"\n[binaries]\nx86_64-unknown-linux-gnu = \"bin/app\"\n"
         } else {
@@ -313,7 +381,7 @@ mod tests {
                     .all(|(i, part)| i == 3 || part.bytes > 0)
             );
             let mut independent = Scanner::new(&cancel);
-            let root_size = independent.measure(&loc.apps().join(&app.id), false);
+            let root_size = independent.measure(&loc.legacy_apps().join(&app.id), false);
             let launcher_size =
                 independent.measure(&loc.state.join("launchers").join(&app.id), false);
             assert_eq!(app.total.bytes, root_size.bytes + launcher_size.bytes);
@@ -368,7 +436,7 @@ mod tests {
         let (apps, issue) = installed(&loc, &mut Scanner::new(&cancel))?;
         assert!(apps.is_empty() && issue.is_none());
         installed_fixture(&loc, "io.test.python", false)?;
-        let root = loc.apps().join("io.test.python");
+        let root = loc.legacy_apps().join("io.test.python");
         fs::remove_file(root.join(".vitrallis-receipt.json")).map_err(|e| e.to_string())?;
         fs::remove_file(root.join("main.py")).map_err(|e| e.to_string())?;
         let (incomplete_apps, _) = installed(&loc, &mut Scanner::new(&cancel))?;

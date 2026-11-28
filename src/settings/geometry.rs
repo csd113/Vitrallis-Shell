@@ -17,6 +17,17 @@ impl PanelLayout {
         })
     }
 
+    pub fn home_footer(layout: &Layout) -> [Rect; 4] {
+        [0_i32, 1_i32, 2_i32, 3_i32].map(|index| Rect {
+            x: layout
+                .footer
+                .x
+                .saturating_add(index.saturating_mul(layout.footer.w) / 4_i32),
+            w: layout.footer.w / 4_i32,
+            ..layout.footer
+        })
+    }
+
     /// Large home-menu options: two columns by four rows.
     pub fn home(layout: &Layout) -> [Rect; 8] {
         let gap = (i32::from(layout.height) / 40_i32).max(5_i32);
@@ -73,12 +84,20 @@ impl PanelLayout {
         Self::new(layout).confirmation
     }
 
+    pub fn checklist(layout: &Layout) -> Vec<Rect> {
+        Self::rows_after(layout, 4, 20_i32.saturating_mul(layout.text_scale))
+    }
+
     pub fn rows(layout: &Layout, count: i32) -> Vec<Rect> {
+        Self::rows_after(layout, count, 0)
+    }
+
+    fn rows_after(layout: &Layout, count: i32, reserve: i32) -> Vec<Rect> {
         if count <= 0_i32 {
             return Vec::new();
         }
         let gap = (i32::from(layout.height) / 40_i32).max(5_i32);
-        let top = layout.title.h.saturating_add(gap);
+        let top = layout.title.h.saturating_add(gap).saturating_add(reserve);
         let h = layout
             .footer
             .y

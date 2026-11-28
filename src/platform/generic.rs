@@ -55,6 +55,9 @@ impl Platform for Mock {
 }
 
 impl super::system::System for Generic {
+    fn hardware(&self) -> super::hardware::HardwareInfo {
+        super::hardware::HardwareInfo::probe()
+    }
     fn refresh(&mut self) -> super::system::Status {
         super::system::Status {
             clock: super::command::clock(),

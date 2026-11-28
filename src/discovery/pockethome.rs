@@ -244,7 +244,7 @@ fn without_trailing_commas(text: &str) -> String {
         }
     }
     // Only ASCII commas were replaced in a valid UTF-8 string.
-    String::from_utf8_lossy(&bytes).into_owned()
+    String::from_utf8_lossy_owned(bytes)
 }
 
 #[cfg(test)]

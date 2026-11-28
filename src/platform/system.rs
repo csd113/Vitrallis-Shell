@@ -60,6 +60,7 @@ impl Radio {
 pub enum Control {
     Radio(Radio, bool),
     Brightness(Percent),
+    BatterySaver(bool),
     Volume(Percent),
     Power(Power),
     ScreenTimeout(u16),
@@ -67,13 +68,22 @@ pub enum Control {
     ReadTimezone,
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Saver {
+    pub enabled: bool,
+    pub recovering: bool,
+    pub screen: String,
+    pub cpu: String,
+}
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Status {
+    pub hardware: super::hardware::HardwareInfo,
     pub ip: Option<std::net::Ipv4Addr>,
     pub screen_timeout: Option<u16>,
     pub timezone: Option<String>,
     pub timezones: Vec<String>,
     pub calibration: bool,
     pub battery: Option<Percent>,
+    pub saver: Saver,
     pub charging: Option<bool>,
     pub external_power: Option<bool>,
     pub wifi: Option<Wifi>,
@@ -88,6 +98,9 @@ pub struct Status {
 }
 pub trait System: Send + 'static {
     fn initialize(&mut self) {}
+    fn hardware(&self) -> super::hardware::HardwareInfo {
+        super::hardware::HardwareInfo::default()
+    }
     fn refresh(&mut self) -> Status;
     /// Apply a command and update only its affected fields after readback.
     fn control(&mut self, control: Control, status: &mut Status) -> Result<(), String>;
@@ -107,7 +120,7 @@ pub struct Worker {
     updates: mpsc::Receiver<Sample>,
     _stop: mpsc::Sender<()>,
     status: Status,
-    controlled: [Option<Instant>; 6],
+    controlled: [Option<Instant>; 7],
     pub pending: bool,
     received: Instant,
     threads: [thread::JoinHandle<()>; 2],
@@ -141,9 +154,11 @@ impl Worker {
             .name("system-status".into())
             .spawn(move || {
                 backend.initialize();
+                let hardware = backend.hardware();
                 loop {
                     let started = Instant::now();
-                    let status = backend.refresh();
+                    let mut status = backend.refresh();
+                    status.hardware.clone_from(&hardware);
                     if results
                         .send(Sample {
                             status,
@@ -179,7 +194,7 @@ impl Worker {
             updates,
             _stop: stop,
             status: Status::default(),
-            controlled: [None; 6],
+            controlled: [None; 7],
             pending: false,
             received: Instant::now(),
             threads: [control, status],
@@ -229,6 +244,12 @@ impl Worker {
             match command {
                 Control::Brightness(_) => {
                     self.status.brightness = sample.status.brightness;
+                    self.controlled[0] = Some(sample.started);
+                }
+                Control::BatterySaver(_) => {
+                    self.status.saver = sample.status.saver;
+                    self.status.brightness = sample.status.brightness;
+                    self.controlled[6] = Some(sample.started);
                     self.controlled[0] = Some(sample.started);
                 }
                 Control::Volume(_) => {
@@ -284,6 +305,9 @@ impl Worker {
             if self.controlled[5].is_some_and(|time| time >= sample.started) {
                 status.bluetooth = self.status.bluetooth;
             }
+            if self.controlled[6].is_some_and(|time| time >= sample.started) {
+                status.saver.clone_from(&self.status.saver);
+            }
             self.status = status;
             self.received = Instant::now();
             None
@@ -331,6 +355,7 @@ mod tests {
                 | Control::Power(_)
                 | Control::ScreenTimeout(_)
                 | Control::Timezone(_)
+                | Control::BatterySaver(_)
                 | Control::ReadTimezone => Err("unsupported".into()),
             }
         }

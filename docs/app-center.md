@@ -196,8 +196,12 @@ Rust packages declare precompiled binaries by target ABI and do not run Python o
 Cargo. See the [Rust package contract](app-development.md#precompiled-rust-packages)
 for manifests, binary checks, executable permissions and publisher prerequisites.
 
-Installed packages live at `$HOME/Documents/Vitrallis/Apps/<id>`. Receipts, generated launchers, application
-shortcuts and icons use this canonical installation. The managed launcher is
+New managed packages live in `<Documents>/Apps/<stable-id>/Program`, next to
+the app's durable `Data` directory. Linux uses the configured XDG Documents
+directory, with `$HOME/Documents` as the default. The stable manifest ID names
+the folder, so changing an app's display name does not move it. The marker for
+an App Center-owned folder prevents adopting an unrelated directory. Receipts,
+generated launchers, application shortcuts and icons use the managed payload. The managed launcher is
 regenerated from the current entry, runtime and source commit. A locally edited
 launcher blocks replacement and is preserved with a diagnostic. Custom desktop
 shortcuts remain user-owned. Unmanaged data and user-supplied `.venv` environments
@@ -205,13 +209,22 @@ are retained. Ordinary uninstall removes Shell-generated files under
 `runtime/<requirements hash>` through the same recovery journal as the payload.
 Empty runtime directories remain available for interrupted-operation recovery;
 provisioning removes an entirely empty, validated generation before rebuilding.
-Persistent data belongs in `$HOME/Documents/Vitrallis/AppData/<id>`;
-updates, repair and ordinary uninstall preserve this directory. The generated
-launcher starts in AppData and exports `VITRALLIS_APP_ID`, `VITRALLIS_APP_DIR`,
-`VITRALLIS_APP_DATA_DIR` and `VITRALLIS_DOCUMENTS_DIR` (AppData/Documents).
+Persistent data belongs in `<Documents>/Apps/<stable-id>/Data`.
+Updates, repair and ordinary uninstall preserve this directory. The generated
+launcher starts in Data and exports `VITRALLIS_APP_ID`, `VITRALLIS_APP_DIR`,
+`VITRALLIS_APP_DATA_DIR` and `VITRALLIS_DOCUMENTS_DIR` (Data/Documents).
 Package assets must be resolved relative to the installed entry or APP_DIR.
 New data directories are private (0700); existing unsafe paths are rejected
 before package mutation. Permission declarations do not confine app processes.
+
+Existing legacy programs under `$HOME/Documents/Vitrallis/Apps` stay live and
+continue updating there, because a Python environment can embed absolute paths.
+After ordinary uninstall and reinstall, App Center can adopt the old app data
+as one verified, exclusive same-filesystem move. It refuses collisions, unsafe
+ownership, links and cross-filesystem migration, leaving the old data in place.
+It never mixes two directories or moves bundled or OS-managed apps. A removal
+or repair error identifies the affected operation and path. App Center never
+changes unexpected ownership or broadens permissions to make a mutation work.
 
 Updates remove old receipt-owned files absent from the new inventory. Managed
 Python module caches are cleared before the commit; bytecode is regenerable

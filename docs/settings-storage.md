@@ -1,7 +1,7 @@
 # Settings and storage
 
 The home menu lists eight large options: **Display & Sound**, **Date & Time**,
-**Wireless Network**, **Applications**, **Storage**, **Device**, **Software
+**Wireless Network**, **Background Apps**, **Storage**, **Screen & Startup**, **Software
 Updates** and **About**. Each is one Enter press away, arrows move between them,
 and Escape only leaves Settings from the home menu. Open **Settings → Storage**
 with touch or the arrow keys and Enter. Escape returns one level, so it steps out
@@ -28,7 +28,7 @@ For each installed app, the scanner measures:
 - Installed files listed in its local receipt.
 - Private runtimes inside `runtime` or `.venv`.
 - Python caches in `__pycache__`, plus the app's XDG cache.
-- User documents under `$HOME/Documents/Vitrallis/AppData/<stable-app-id>/Documents/`.
+- User documents in `<Documents>/Apps/<stable-app-id>/Data/Documents/` for new managed apps, or the retained legacy and bundled app-data location.
 - Internal settings/state under the app's AppData root, other installation
   files and transaction backups. Managed launchers and verified desktop entries
   are attributed to application files.
@@ -52,7 +52,9 @@ files are retained data, not an installed application. Invalid manifests produce
 an explicit incomplete-list warning. Missing optional data directories mean zero
 bytes; failed reads and missing required roots mean an unavailable or partial
 size. `>=` marks a partial byte count. Apps sort by measured bytes, largest first;
-unknown zero-byte entries appear after measured entries.
+unknown zero-byte entries appear after measured entries. In Storage details, a failed
+row identifies the reason when known, and Refresh can retry without leaving the
+view. Empty known locations show 0 B.
 
 The additional details measure the running shell executable, App Center catalog
 and presentation caches, retained app data, manager state/backups, and the defined
@@ -61,7 +63,7 @@ files are excluded from subsequent categories. Shared files are attributed once
 in stable app-ID order; a later app does not add another copy to its size.
 
 The app total may include explicit locations on separate volumes. The estimate
-for **Other / unscanned on /** subtracts only allocation on the root filesystem's
+for **Other on / (est.)** subtracts only allocation on the root filesystem's
 device. It includes system software, unclassified files, and filesystem overhead;
 it is not a claim that those bytes can be deleted. There is no recursive scan of
 `/`, arbitrary home folders, shared system libraries, or generic log/temp folders.
@@ -83,7 +85,7 @@ explicit warning; it does not continuously retry. Changes made by external tools
 are picked up by Refresh or by reopening after the cache expires.
 
 Traversal streams directory entries and is bounded to 200,000 entries, 64 levels,
-and 20 seconds across the scan. Hard-link identity storage is bounded by the same
+and 20 seconds across the scan. Each root also has a 32,000-entry or three-second cap, and the app inventory leaves part of the overall budget for Storage details. Hard-link identity storage is bounded by the same
 entry limit. Read failures, files disappearing, nested mounts, and limits produce
 partial results. Closing Storage signals cancellation without joining the worker
 on the UI thread. Reopening waits for that worker to finish before starting
@@ -112,8 +114,9 @@ freeze input. The logic and layout changes use host-side tests; physical hardwar
 
 ## Applications and lifecycle
 
-**Settings → Applications** controls the global background timeout and each
-selected app's **Keep running** flag. Clock format moved to **Date & Time** and
+**Settings → Background Apps** controls the global background timeout and a paged
+**Keep apps running** checklist. Enter, Space, and tap toggle the focused checkbox.
+Checked IDs are saved independently of the timeout. Clock format moved to **Date & Time** and
 display/audio controls to **Display & Sound**, so each option lives with the
 behaviour it affects. App choices use stable IDs. Timeout is disabled by default,
 matching this checkout's previous unlimited background lifetime. Apps marked

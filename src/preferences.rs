@@ -69,6 +69,135 @@ mod tests {
     }
 }
 
+/// Per-user Shell startup presentation, enabled by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StartupSplash(pub bool);
+impl Default for StartupSplash {
+    fn default() -> Self {
+        Self(true)
+    }
+}
+impl StartupSplash {
+    fn path() -> Result<PathBuf, String> {
+        Ok(crate::app_center::storage::Locations::current()?
+            .sources
+            .with_file_name("startup-splash"))
+    }
+    pub fn load() -> Result<Self, String> {
+        Self::read(&Self::path()?)
+    }
+    pub fn save(self) -> Result<(), String> {
+        self.write(&Self::path()?)
+    }
+    fn read(path: &std::path::Path) -> Result<Self, String> {
+        use crate::app_center::storage;
+        match storage::read(path, 8)?
+            .as_ref()
+            .map(|file| file.bytes.as_slice())
+        {
+            None | Some(b"on\n") => Ok(Self(true)),
+            Some(b"off\n") => Ok(Self(false)),
+            Some(_) => Err("Invalid startup splash preference".into()),
+        }
+    }
+    fn write(self, path: &std::path::Path) -> Result<(), String> {
+        // Refuse to overwrite malformed or unsafe existing preferences.
+        let _valid_previous = Self::read(path)?;
+        let bytes = if self.0 {
+            b"on\n".to_vec()
+        } else {
+            b"off\n".to_vec()
+        };
+        save_preference(path, bytes)
+    }
+}
+
+/// The editable label on the top-level launcher, not the window or boot title.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HomeTitle(String);
+impl Default for HomeTitle {
+    fn default() -> Self {
+        Self("VITRALLIS".into())
+    }
+}
+impl HomeTitle {
+    pub const MAX_CHARS: usize = 40;
+
+    fn path() -> Result<PathBuf, String> {
+        Ok(crate::app_center::storage::Locations::current()?
+            .sources
+            .with_file_name("home-title"))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn load() -> Result<Self, String> {
+        Self::read(&Self::path()?)
+    }
+
+    pub fn save(&self) -> Result<(), String> {
+        self.write(&Self::path()?)
+    }
+
+    pub fn new(value: &str) -> Self {
+        let mut single_line = String::new();
+        Self::append(&mut single_line, value);
+        Self(single_line.trim().to_owned())
+    }
+
+    pub fn append(target: &mut String, value: &str) {
+        let remaining = Self::MAX_CHARS.saturating_sub(target.chars().count());
+        target.extend(
+            value
+                .chars()
+                .filter_map(|ch| match ch {
+                    _ if ch.is_whitespace() => Some(' '),
+                    '\u{200e}'
+                    | '\u{200f}'
+                    | '\u{061c}'
+                    | '\u{202a}'..='\u{202e}'
+                    | '\u{2066}'..='\u{2069}'
+                    | '\u{feff}' => None,
+                    _ if ch.is_control() => None,
+                    _ => Some(ch),
+                })
+                .take(remaining),
+        );
+    }
+
+    fn read(path: &std::path::Path) -> Result<Self, String> {
+        use crate::app_center::storage;
+        let Some(data) = storage::read(path, Self::MAX_CHARS.saturating_mul(4))? else {
+            return Ok(Self::default());
+        };
+        let value = std::str::from_utf8(&data.bytes).map_err(|error| error.to_string())?;
+        Ok(Self::new(value))
+    }
+
+    fn write(&self, path: &std::path::Path) -> Result<(), String> {
+        let _previous = Self::read(path)?; // Do not replace an unsafe or unreadable preference.
+        save_preference(path, self.0.as_bytes().to_vec())
+    }
+}
+
+fn save_preference(path: &std::path::Path, bytes: Vec<u8>) -> Result<(), String> {
+    use crate::app_center::storage::{self, FileData};
+    let data = FileData { bytes, mode: 0o600 };
+    if let Err(error) = storage::atomic(path, &data) {
+        // A directory sync error can follow a successful rename. If we can
+        // verify the exact new bytes, match the visible state to that commit.
+        if !storage::read(path, data.bytes.len())
+            .is_ok_and(|stored| stored.is_some_and(|file| file.bytes == data.bytes))
+        {
+            return Err(error);
+        }
+        eprintln!("level=warn event=preference_save_durability message={error:?}");
+    }
+    Ok(())
+}
+
 /// User choices independent of a refreshed app catalog. Zero disables auto-close.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Policy {
@@ -115,12 +244,7 @@ impl Policy {
                 .iter()
                 .map(|v| {
                     let id = v.as_str().ok_or("Invalid app ID")?;
-                    if id.is_empty()
-                        || id.len() > 256
-                        || !id
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
-                    {
+                    if !policy_id(id) {
                         return Err("Invalid app ID");
                     }
                     Ok(id.to_owned())
@@ -133,18 +257,83 @@ impl Policy {
         self.write(&Self::path()?)
     }
     fn write(&self, path: &std::path::Path) -> Result<(), String> {
-        use crate::app_center::storage::{self, FileData};
+        if self.essential.len() > 2000 || self.essential.iter().any(|id| !policy_id(id)) {
+            return Err("Invalid app policy".into());
+        }
         let bytes = serde_json::to_vec(&serde_json::json!({"ampm": self.ampm, "background_seconds": self.background_seconds, "essential": self.essential})).map_err(|e| e.to_string())?;
-        storage::atomic(path, &FileData { bytes, mode: 0o600 })
+        if bytes.len() > 512 * 1024 {
+            return Err("App policy is too large".into());
+        }
+        save_preference(path, bytes)
     }
     pub fn timeout(&self, id: &str) -> Option<std::time::Duration> {
         (self.background_seconds > 0 && !self.essential.contains(id))
             .then(|| std::time::Duration::from_secs(u64::from(self.background_seconds)))
     }
 }
+fn policy_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 256
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
+}
+
 #[cfg(test)]
 mod policy_tests {
     use super::*;
+    #[test]
+    fn title_distinguishes_default_and_intentionally_blank_and_bounds_unicode() -> Result<(), String>
+    {
+        let scratch = crate::test_support::Scratch::new().map_err(|e| e.to_string())?;
+        let path = scratch
+            .0
+            .canonicalize()
+            .map_err(|e| e.to_string())?
+            .join("home-title");
+        assert_eq!(HomeTitle::read(&path)?.as_str(), "VITRALLIS");
+        let edited = HomeTitle::new("   csd113's\nPocketCHIP\u{202e}\0 ");
+        assert_eq!(edited.as_str(), "csd113's PocketCHIP");
+        edited.write(&path)?;
+        assert_eq!(HomeTitle::read(&path)?, edited);
+        assert_eq!(
+            HomeTitle::new(&"🧪".repeat(100)).as_str().chars().count(),
+            HomeTitle::MAX_CHARS
+        );
+        HomeTitle::new("").write(&path)?;
+        assert_eq!(HomeTitle::read(&path)?.as_str(), "");
+        #[cfg(unix)]
+        {
+            let linked = path.with_file_name("symlink");
+            std::os::unix::fs::symlink(&path, &linked).map_err(|error| error.to_string())?;
+            assert!(edited.write(&linked).is_err());
+            assert_eq!(HomeTitle::read(&path)?.as_str(), "");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn startup_splash_defaults_on_and_round_trips_without_overwriting_invalid_data()
+    -> Result<(), String> {
+        let scratch = crate::test_support::Scratch::new().map_err(|error| error.to_string())?;
+        let path = scratch
+            .0
+            .canonicalize()
+            .map_err(|error| error.to_string())?
+            .join("startup-splash");
+        assert_eq!(StartupSplash::read(&path)?, StartupSplash(true));
+        StartupSplash(false).write(&path)?;
+        assert_eq!(StartupSplash::read(&path)?, StartupSplash(false));
+        StartupSplash(true).write(&path)?;
+        assert_eq!(StartupSplash::read(&path)?, StartupSplash(true));
+        std::fs::write(&path, b"invalid").map_err(|error| error.to_string())?;
+        assert!(StartupSplash(false).write(&path).is_err());
+        assert_eq!(
+            std::fs::read(&path).map_err(|error| error.to_string())?,
+            b"invalid"
+        );
+        Ok(())
+    }
     #[test]
     fn clock_and_background_choices_survive_restart() -> Result<(), String> {
         let scratch = crate::test_support::Scratch::new().map_err(|e| e.to_string())?;

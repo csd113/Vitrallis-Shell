@@ -27,7 +27,7 @@ installing.
 ## A look inside
 
 Each image is an unaltered **480×272** display capture from a physical PocketCHIP
-running the current 1.0.4 build, with isolated sample files. This short screenshot
+running the published 1.0.4 build, with isolated sample files. This short screenshot
 session is not a full release certification. [Capture details](docs/images/README.md)
 record the build, method and limits.
 

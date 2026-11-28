@@ -17,6 +17,7 @@ pub struct Launcher {
     pub app_states: std::collections::BTreeMap<String, AppState>,
     pub preferences: crate::preferences::Preferences,
     pub settings: crate::settings::Settings,
+    pub(crate) saver_prompt: Option<crate::saver_prompt::Prompt>,
     pub app_center: crate::app_center::Center,
     pub desktop: crate::shortcuts::screen::Desktop,
     pub apps: Vec<AppEntry>,
@@ -51,6 +52,7 @@ impl Launcher {
             app_states: std::collections::BTreeMap::new(),
             preferences: crate::preferences::Preferences::default(),
             settings: crate::settings::Settings::default(),
+            saver_prompt: None,
             app_center: crate::app_center::Center::default(),
             desktop: crate::shortcuts::screen::Desktop::default(),
             selected: 0,
@@ -265,30 +267,18 @@ impl Launcher {
         Ok(true)
     }
     pub fn rebuild_view(&mut self, selected: Option<&str>) {
-        let policy_id = self
-            .settings
-            .policy_apps
-            .get(self.settings.policy_app)
-            .map(|(id, _)| id.clone());
-        self.settings.policy_apps = self
-            .all_apps
-            .iter()
-            .filter(|app| {
-                !matches!(
-                    app.source,
-                    crate::app::AppSource::System | crate::app::AppSource::Folder
-                )
-            })
-            .map(|app| (app.id.clone(), app.name.clone()))
-            .collect();
-        self.settings.policy_app = policy_id
-            .and_then(|id| {
-                self.settings
-                    .policy_apps
-                    .iter()
-                    .position(|(app, _)| app == &id)
-            })
-            .unwrap_or(0);
+        self.settings.set_policy_apps(
+            self.all_apps
+                .iter()
+                .filter(|app| {
+                    !matches!(
+                        app.source,
+                        crate::app::AppSource::System | crate::app::AppSource::Folder
+                    )
+                })
+                .map(|app| (app.id.clone(), app.name.clone()))
+                .collect(),
+        );
         if self
             .folder
             .as_ref()

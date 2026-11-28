@@ -46,25 +46,17 @@ pub fn command(app: &AppEntry) -> Result<Command, String> {
     }
     let _manifest_environment = command.envs(&m.env);
     let _identity_environment = command.env("VITRALLIS_APP_ID", &app.id);
-    let _data_environment = command.env(
-        "VITRALLIS_APP_DATA_DIR",
-        vitrallis_native::paths::app_data(&vitrallis_native::home(), &app.id)
-            .map_err(|e| e.to_string())?,
-    );
-    if app.source == crate::app::AppSource::AppCenter {
-        let _package_environment = command.env(
-            "VITRALLIS_APP_DIR",
-            vitrallis_native::paths::app_dir(&vitrallis_native::home(), &app.id)
-                .map_err(|e| e.to_string())?,
-        );
+    let app_data = if app.source == crate::app::AppSource::AppCenter {
+        let loc = crate::app_center::storage::Locations::current()?;
+        let _package_environment = command.env("VITRALLIS_APP_DIR", loc.root_id(&app.id));
+        loc.app_data(&app.id)?
     } else {
         let _cleared_package_environment = command.env_remove("VITRALLIS_APP_DIR");
-    }
-    let _documents_environment = command.env(
-        "VITRALLIS_DOCUMENTS_DIR",
-        vitrallis_native::paths::documents(&vitrallis_native::home(), &app.id)
-            .map_err(|e| e.to_string())?,
-    );
+        vitrallis_native::paths::app_data(&vitrallis_native::home(), &app.id)
+            .map_err(|error| error.to_string())?
+    };
+    let _documents_environment = command.env("VITRALLIS_DOCUMENTS_DIR", app_data.join("Documents"));
+    let _data_environment = command.env("VITRALLIS_APP_DATA_DIR", app_data);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -88,6 +80,9 @@ pub trait Processes {
     }
     fn close_if_safe(&mut self) -> Result<(), String> {
         Ok(())
+    }
+    fn request_saver_close(&mut self) -> Result<(), String> {
+        Err("Return to the app and close it there.".into())
     }
     fn start(&mut self, app: &AppEntry) -> Result<(), String>;
     fn deliver(&mut self, _app: &AppEntry) -> Result<(), String> {
@@ -151,6 +146,9 @@ impl AppState {
 pub struct ProcessSet<P = NativeProcess> {
     members: Vec<(String, P)>,
     waiting_windows: std::collections::BTreeSet<String>,
+    sessions: std::collections::BTreeMap<String, (u64, AppEntry)>,
+    serial: u64,
+    saver: bool,
     background_since: std::collections::BTreeMap<String, (Instant, bool)>,
     discovery: std::collections::BTreeMap<String, DiscoveryBudget>,
     pub tor: crate::tor::Service,
@@ -165,6 +163,23 @@ pub struct ProcessSet<P = NativeProcess> {
     /// Outcome of a start that completed without a worker (resume/instant start).
     completed: Option<Result<String, String>>,
     failures: std::collections::BTreeMap<String, String>,
+}
+/// The generation pins a prompt to one run, even if the same app ID is reused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    generation: u64,
+}
+#[cfg(test)]
+impl Session {
+    pub fn fixture(name: &str) -> Self {
+        Self {
+            id: "test-session".into(),
+            name: name.into(),
+            generation: 1,
+        }
+    }
 }
 /// A start request being prepared on its own worker thread.
 #[derive(Debug)]
@@ -236,6 +251,72 @@ impl<P> ProcessSet<P> {
     }
 }
 impl<P: Processes + Default + Send + 'static> ProcessSet<P> {
+    pub(crate) fn saver(&mut self, enabled: bool) {
+        if enabled && !self.saver {
+            self.background_since.clear();
+            if let Some(resume) = &mut self.resume {
+                resume.relaunch_on_exit = false;
+            }
+        }
+        self.saver = enabled;
+    }
+
+    pub(crate) fn owned_session(&self) -> Option<Session> {
+        let id = self
+            .active
+            .as_ref()
+            .or_else(|| self.members.first().map(|(id, _)| id))?;
+        let (generation, app) = self.sessions.get(id)?;
+        Some(Session {
+            id: id.clone(),
+            name: app.name.clone(),
+            generation: *generation,
+        })
+    }
+
+    pub(crate) fn contains_session(&self, session: &Session) -> bool {
+        self.sessions
+            .get(&session.id)
+            .is_some_and(|(serial, _)| *serial == session.generation)
+    }
+
+    pub(crate) fn request_saver_close(&mut self, session: &Session) -> Result<(), String> {
+        if !self.contains_session(session) {
+            return Err("App has already closed".into());
+        }
+        let (_, process) = self
+            .members
+            .iter_mut()
+            .find(|(candidate, _)| *candidate == session.id)
+            .ok_or("App has already closed")?;
+        process.request_saver_close()
+    }
+
+    pub(crate) fn return_to_session(&mut self, session: &Session) -> Result<(), String> {
+        let (_, entry) = self
+            .sessions
+            .get(&session.id)
+            .filter(|(serial, _)| *serial == session.generation)
+            .ok_or("App has already closed")?;
+        let (_, process) = self
+            .members
+            .iter_mut()
+            .find(|(candidate, _)| *candidate == session.id)
+            .ok_or("App has already closed")?;
+        process.focus()?;
+        self.active = Some(session.id.clone());
+        let now = Instant::now();
+        self.resume = Some(Resume {
+            app: entry.clone(),
+            deadline: now.checked_add(DISCOVERY_WINDOW).unwrap_or(now),
+            next_attempt: now.checked_add(retry_interval(0)).unwrap_or(now),
+            attempts: 0,
+            relaunch_on_exit: false,
+            last_error: None,
+        });
+        Ok(())
+    }
+
     /// Stops one owned application and forgets its background bookkeeping.
     /// Dropping the owner kills its process group and reaps the direct child.
     pub(crate) fn stop_owned(&mut self, id: &str) -> bool {
@@ -252,6 +333,7 @@ impl<P: Processes + Default + Send + 'static> ProcessSet<P> {
         if self.active.as_deref() == Some(id) {
             self.active = None;
         }
+        let _run = self.sessions.remove(id);
         let _background = self.background_since.remove(id);
         let _was_waiting = self.waiting_windows.remove(id);
         let _discovery = self.discovery.remove(id);
@@ -422,6 +504,10 @@ impl<P: Processes + Default + Send + 'static> ProcessSet<P> {
                 last_error: None,
             });
         }
+        self.serial = self.serial.checked_add(1).ok_or("Session identity limit")?;
+        let _old_run = self
+            .sessions
+            .insert(app.id.clone(), (self.serial, app.clone()));
         self.members.push((app.id.clone(), process));
         self.active = Some(app.id.clone());
         Ok(())
@@ -488,7 +574,7 @@ impl<P: Processes + Default + Send + 'static> ProcessSet<P> {
                     deadline: now.checked_add(DISCOVERY_WINDOW).unwrap_or(now),
                     next_attempt: now.checked_add(retry_interval(0)).unwrap_or(now),
                     attempts: 0,
-                    relaunch_on_exit: true,
+                    relaunch_on_exit: !self.saver,
                     last_error: None,
                 });
                 // Re-activation gives a still-missing window a fresh bounded
@@ -502,6 +588,7 @@ impl<P: Processes + Default + Send + 'static> ProcessSet<P> {
                 return Ok(());
             }
             drop(self.members.remove(index));
+            let _run = self.sessions.remove(&app.id);
             // A stopped Tor app must re-enter the readiness gate before relaunch.
             if app.manifest.tor != crate::tor::Requirement::None {
                 return self.start(app);
@@ -514,6 +601,15 @@ impl<P: Processes + Default + Send + 'static> ProcessSet<P> {
 }
 impl<P: Processes + Default + Send + 'static> Processes for ProcessSet<P> {
     fn start(&mut self, app: &AppEntry) -> Result<(), String> {
+        if self.saver
+            && (self.members.iter().any(|(id, _)| id != &app.id)
+                || self
+                    .tor_pending
+                    .as_ref()
+                    .is_some_and(|(pending, _)| pending.id != app.id))
+        {
+            return Err("Battery Saver: close the running app before opening another".into());
+        }
         // A second request for the app already starting is not an error: the
         // user asked for the same thing twice and one launch satisfies it.
         if let Some(pending) = &self.pending {
@@ -664,6 +760,7 @@ impl<P: Processes + Default + Send + 'static> Processes for ProcessSet<P> {
         }
         if let Some((index, status)) = exited {
             let (id, _owner) = self.members.remove(index);
+            let _run = self.sessions.remove(&id);
             if self
                 .resume
                 .as_ref()
@@ -712,6 +809,7 @@ impl<P: Processes + Default + Send + 'static> Processes for ProcessSet<P> {
             let Some(completed_resume) = self.resume.take() else {
                 return Ok(None);
             };
+            let _run = self.sessions.remove(&completed_resume.app.id);
             // Only spawn after the former child has been reaped and its group
             // cleaned. A disappearing window alone never authorizes a duplicate.
             self.start(&completed_resume.app)?;
@@ -776,6 +874,27 @@ impl Processes for NativeProcess {
         }
         Ok(())
     }
+    fn request_saver_close(&mut self) -> Result<(), String> {
+        #[cfg(unix)]
+        if vitrallis_native::process::exited_unreaped(
+            self.child.as_mut().ok_or("App has already closed")?,
+        )
+        .map_err(|error| format!("Check app before closing: {error}"))?
+        {
+            return Err("App has already closed".into());
+        }
+        let socket = self
+            .native_socket
+            .as_ref()
+            .ok_or("Return to the app and close it there.")?;
+        let result = match socket.file_name().and_then(std::ffi::OsStr::to_str) {
+            Some("notepad" | "files") => vitrallis_native::ipc::close_if_safe(socket),
+            Some("terminal") => vitrallis_native::ipc::confirm_close(socket),
+            _ => return Err("Return to the app and close it there.".into()),
+        };
+        result.map_err(|error| format!("App could not accept a safe close: {error}"))
+    }
+
     fn discover_window(&mut self) -> Result<bool, String> {
         if let Some(path) = &self.native_socket {
             return Ok(path.exists());
@@ -972,6 +1091,7 @@ fn request_focus(
 }
 impl Drop for NativeProcess {
     fn drop(&mut self) {
+        self.cancel_focus();
         if let Some(mut child) = self.child.take() {
             // Validate wait ownership without releasing the PID. A running or
             // unreaped exited child keeps this process group's identity reserved.
@@ -1115,6 +1235,85 @@ mod tests {
             },
         }
     }
+    #[test]
+    fn saver_never_retargets_a_close_or_relaunches_a_return() -> Result<(), String> {
+        #[derive(Default)]
+        struct ChildFixture {
+            requests: usize,
+            focuses: usize,
+        }
+        impl Processes for ChildFixture {
+            fn start(&mut self, _: &AppEntry) -> Result<(), String> {
+                Err("saver must not start a replacement".into())
+            }
+            fn poll(&mut self) -> Result<Option<ExitStatus>, String> {
+                Ok(None)
+            }
+            fn focus(&mut self) -> Result<(), String> {
+                self.focuses = self.focuses.saturating_add(1);
+                Ok(())
+            }
+            fn request_saver_close(&mut self) -> Result<(), String> {
+                self.requests = self.requests.saturating_add(1);
+                Err("protected work".into())
+            }
+        }
+        let mut owned = ProcessSet::<ChildFixture>::default();
+        let first = app();
+        let mut second = first.clone();
+        second.id = "another-id".into();
+        owned.adopt(&first, ChildFixture::default())?;
+        owned.adopt(&second, ChildFixture::default())?;
+        owned.saver(true);
+        owned.returned_home();
+        let old = owned.owned_session().ok_or("missing session")?;
+        assert_eq!(old.id, first.id);
+        assert!(owned.start(&second).is_err());
+        assert!(owned.request_saver_close(&old).is_err()); // Protected work stays open.
+        assert_eq!(
+            owned
+                .members
+                .first()
+                .ok_or("missing first process")?
+                .1
+                .requests,
+            1
+        );
+        owned.return_to_session(&old)?;
+        assert_eq!(
+            owned
+                .members
+                .first()
+                .ok_or("missing first process")?
+                .1
+                .focuses,
+            1
+        );
+        assert!(
+            !owned
+                .resume
+                .as_ref()
+                .ok_or("missing resume")?
+                .relaunch_on_exit
+        );
+        assert!(owned.stop_owned(&first.id)); // Explicit test-fixture teardown.
+        assert!(owned.stop_owned(&second.id));
+        owned.adopt(&first, ChildFixture::default())?;
+        assert!(!owned.contains_session(&old));
+        assert!(owned.return_to_session(&old).is_err());
+        assert!(owned.request_saver_close(&old).is_err());
+        assert_eq!(
+            owned
+                .members
+                .first()
+                .ok_or("missing replacement")?
+                .1
+                .requests,
+            0
+        );
+        Ok(())
+    }
+
     #[test]
     fn terminate_kills_only_the_named_app_and_cancels_its_resume()
     -> Result<(), Box<dyn std::error::Error>> {

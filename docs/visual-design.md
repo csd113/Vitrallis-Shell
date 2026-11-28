@@ -58,8 +58,8 @@ application icons and existing system icons remain unchanged.
 
 ## Compact navigation
 
-Settings use a two-column category grid with one label per card. Only the focused
-category's summary appears below the grid, leaving the overview easy to scan.
+Settings uses a two-column category grid. Each card has a short description when
+space permits, and the focused category's live summary appears below the grid.
 Close, Restart and Power off occupy the full-height bottom row. Keyboard and
 matched touch releases share the same actions; power confirmation starts on
 Cancel, and Escape always cancels even after the destructive button is focused.
@@ -114,9 +114,9 @@ PocketCHIP scanout or ARM performance; physical follow-up results are recorded i
 
 Settings, the App Center and the desktop share one presentation vocabulary:
 
-- **Settings** uses a single-line card for every category on the overview. The home
+- **Settings** uses a two-column grid of category cards on the overview. The home
   menu lists eight entries (Display & Sound, Date & Time, Wireless Network,
-  Applications, Storage, Device, Software Updates, About); each category lists
+  Background Apps, Storage, Screen & Startup, Software Updates, About); each category lists
   its own settings. Restart and Power off are directly available on the overview.
   One Escape always returns exactly one level, with the home menu as the only exit.
 - **App Center** rows show the app name, a state chip (RUNNING, UPDATE, INSTALLED,

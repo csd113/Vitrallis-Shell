@@ -1,6 +1,13 @@
 //! Non-reaping child status checks for safe process-group cleanup.
 use std::{io, process::Child};
 
+/// Effective Unix identity for ownership checks before file mutations.
+#[must_use]
+pub fn effective_uid() -> u32 {
+    // SAFETY: geteuid takes no arguments and has no memory preconditions.
+    unsafe { libc::geteuid() }
+}
+
 /// Check whether an owned child exited while retaining its PID until it is reaped.
 ///
 /// The caller must serialize this check, group cleanup, and `Child::wait` with

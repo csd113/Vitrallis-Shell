@@ -22,7 +22,7 @@ fn touch_keyboard_can_enter_every_printable_ascii_character() {
         assert!(
             pages
                 .iter()
-                .any(|page| page.keys().contains(char::from(byte))),
+                .any(|page| page.characters().contains(char::from(byte))),
             "Missing key {}",
             char::from(byte)
         );

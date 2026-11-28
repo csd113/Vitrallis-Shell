@@ -29,34 +29,42 @@ pub struct Report {
     pub root_bytes: u64,
 }
 fn report(cancel: &AtomicBool) -> Result<Report, String> {
-    let loc = Locations::current()?;
+    let loc = Locations::configured()?;
+    Ok(report_at(&loc, cancel))
+}
+
+fn report_at(loc: &Locations, cancel: &AtomicBool) -> Report {
     let mut scanner = Scanner::new(cancel);
-    let (mut apps, issue) = accounting::installed(&loc, &mut scanner)?;
-    apps.extend(accounting::native(&loc, &mut scanner)?);
+    // Reserve a bounded share of the scan for the independent category view.
+    // Keep one scanner so both phases share ownership and hard-link identities.
+    scanner.app_phase();
+    let (mut apps, issue) =
+        accounting::installed(loc, &mut scanner).unwrap_or_else(|error| (Vec::new(), Some(error)));
+    apps.extend(accounting::native(loc, &mut scanner));
+    scanner.category_phase();
     accounting::sort(&mut apps);
     let mut app_total = accounting::aggregate(apps.iter().map(|app| &app.total));
     if let Some(diagnostic) = &issue {
         app_total.fail(diagnostic);
     }
     let mut categories = Vec::new();
-    if let Ok(executable) = std::env::current_exe() {
-        categories.push(("Shell executable", scanner.measure(&executable, false)));
-    }
+    categories.push((
+        "Shell executable",
+        match std::env::current_exe() {
+            Ok(executable) => scanner.measure(&executable, false),
+            Err(error) => Size::failed(error),
+        },
+    ));
     // Scanned in ownership order; Scanner excludes already-counted roots and hard links.
     categories.push(("App Center cache", {
         let mut size = scanner.measure(&loc.state.join("catalogs"), true);
         size.add(&scanner.measure(&loc.state.join("presentation"), true));
         size
     }));
-    categories.push((
-        "Retained application files",
-        scanner.measure(&loc.apps(), true),
-    ));
-    categories.push((
-        "Retained app data",
-        scanner.measure(&loc.home.join("Documents/Vitrallis/AppData"), true),
-    ));
-    categories.push(("Manager state / backups", scanner.measure(&loc.state, true)));
+    let (retained_programs, retained_data) = accounting::retained(loc, &mut scanner);
+    categories.push(("Retained app files", retained_programs));
+    categories.push(("Retained app data", retained_data));
+    categories.push(("Manager state/backups", scanner.measure(&loc.state, true)));
     categories.push((
         "Shell data",
         scanner.measure(&loc.data.join("vitrallis"), true),
@@ -64,13 +72,13 @@ fn report(cancel: &AtomicBool) -> Result<Report, String> {
     if let Some(config) = loc.sources.parent() {
         categories.push(("Shell configuration", scanner.measure(config, true)));
     }
-    Ok(Report {
+    Report {
         apps,
         app_total,
         categories,
         issue,
         root_bytes: scanner.root_bytes,
-    })
+    }
 }
 
 #[derive(Debug)]

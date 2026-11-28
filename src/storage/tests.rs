@@ -282,10 +282,58 @@ fn directory_disappearance_during_traversal_returns_a_partial_result() -> Result
     std::fs::create_dir(&root).map_err(|e| e.to_string())?;
     let cancel = AtomicBool::new(false);
     let mut removed = false;
-    let issue = Scanner::new(&cancel).walk(&root, false, &mut |path, _| {
-        removed = std::fs::remove_dir(path).is_ok();
+    let mut issue = None;
+    Scanner::new(&cancel).walk(&root, false, &mut |path, entry| match entry {
+        Ok(_) => removed = std::fs::remove_dir(path).is_ok(),
+        Err(error) => issue = Some(error.to_owned()),
     });
     assert!(removed, "the traversal must visit and remove the directory");
     assert!(issue.is_some());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn denied_app_inventory_does_not_hide_readable_categories() -> Result<(), String> {
+    use std::os::unix::fs::symlink;
+    let scratch = Scratch::new().map_err(|error| error.to_string())?;
+    let home = scratch
+        .0
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    let data = home.join(".local/share");
+    let loc = Locations {
+        sources: home.join(".config/vitrallis/app-center.json"),
+        state: data.join("vitrallis/app-center"),
+        documents: home.join("Documents"),
+        home,
+        data,
+    };
+    let apps = loc.legacy_apps();
+    let parent = apps.parent().ok_or("missing fixture parent")?;
+    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    symlink(&loc.home, &apps).map_err(|error| error.to_string())?;
+    let cache = loc.state.join("catalogs");
+    std::fs::create_dir_all(&cache).map_err(|error| error.to_string())?;
+    std::fs::write(cache.join("fixture"), vec![9; 8192]).map_err(|error| error.to_string())?;
+    let report = report_at(&loc, &AtomicBool::new(false));
+    assert!(report.issue.is_some());
+    assert!(report.app_total.incomplete);
+    let categories: std::collections::BTreeMap<_, _> = report.categories.into_iter().collect();
+    let measured = categories
+        .get("App Center cache")
+        .ok_or("Missing cache category")?;
+    assert!(!measured.incomplete && measured.bytes >= 8192);
+    assert_eq!(
+        categories.get("Retained app files").map(Size::reason),
+        Some("Link skipped")
+    );
+    assert_eq!(
+        categories
+            .get("Retained app data")
+            .map(Size::label)
+            .as_deref(),
+        Some("0 B")
+    );
     Ok(())
 }

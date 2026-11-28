@@ -32,6 +32,7 @@ pub(super) enum Icon {
     Speaker,
     Wifi,
     Bolt,
+    Plug,
 }
 #[allow(
     clippy::arithmetic_side_effects,
@@ -48,7 +49,7 @@ fn icon(
         Icon::Wifi => Some(0),
         Icon::Sun => Some(1),
         Icon::Speaker => Some(2),
-        Icon::Bolt => None,
+        Icon::Bolt | Icon::Plug => None,
     };
     if let Some(texture) = index
         .and_then(|slot| textures.get(slot))
@@ -107,6 +108,11 @@ fn pixel(kind: Icon, x: i32, y: i32) -> bool {
                 || (x * x + (y - 9) * (y - 9) <= 7)
         }
         Icon::Bolt => polygon(x, y),
+        Icon::Plug => {
+            ((-8..=8).contains(&x) && (-3..=5).contains(&y))
+                || ((4..=7).contains(&x.abs()) && (-12..=-3).contains(&y))
+                || (x.abs() <= 2 && (5..=12).contains(&y))
+        }
     }
 }
 #[allow(
@@ -199,23 +205,17 @@ pub(super) fn status(
     )?;
     let y = layout.title.h.saturating_mul(3_i32) / 4_i32;
     battery(canvas, status, x, y, scale)?;
-    if status.charging == Some(true) || status.external_power == Some(true) {
+    if let Some((kind, color)) = power_icon(status) {
         icon(
             canvas,
-            Rect {
-                x: x.saturating_add(67_i32.saturating_mul(scale)),
-                y: y.saturating_sub(8_i32.saturating_mul(scale)),
-                w: 16_i32.saturating_mul(scale),
-                h: 16_i32.saturating_mul(scale),
-            },
-            Icon::Bolt,
-            if status.charging == Some(true) {
-                ACCENT
-            } else {
-                MUTED
-            },
+            status_icon(x, y, scale, 67, 16),
+            kind,
+            color,
             textures,
         )?;
+    }
+    if status.saver.enabled {
+        saver_mark(canvas, status_icon(x, y, scale, 83, 11), scale)?;
     }
     let wifi = Rect {
         x: x.saturating_add(94_i32.saturating_mul(scale)),
@@ -253,6 +253,56 @@ pub(super) fn status(
         scale,
         INK,
     )
+}
+
+fn power_icon(status: &Status) -> Option<(Icon, Color)> {
+    if status.charging == Some(true) {
+        Some((Icon::Bolt, ACCENT))
+    } else if status.external_power == Some(true) {
+        Some((Icon::Plug, MUTED))
+    } else {
+        None
+    }
+}
+
+fn saver_mark(canvas: &mut Screen, bounds: Rect, scale: i32) -> Result<(), String> {
+    const LEAF: [&[u8; 11]; 11] = [
+        b".......###.",
+        b".....#####.",
+        b"....######.",
+        b"...#####.#.",
+        b"..####.###.",
+        b"..###.####.",
+        b"..##.####..",
+        b"..#.####...",
+        b".######....",
+        b".#.###.....",
+        b"#..........",
+    ];
+    canvas.set_draw_color(ACCENT);
+    let top = bounds.y.saturating_add(2_i32.saturating_mul(scale));
+    for (line, mask) in (0_i32..).zip(LEAF) {
+        for (column, &digit) in (0_i32..).zip(mask) {
+            if digit == b'#' {
+                canvas.fill_rect(rect(Rect {
+                    x: bounds.x.saturating_add(column.saturating_mul(scale)),
+                    y: top.saturating_add(line.saturating_mul(scale)),
+                    w: scale,
+                    h: scale,
+                })?)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+const fn status_icon(x: i32, y: i32, scale: i32, offset: i32, width: i32) -> Rect {
+    Rect {
+        x: x.saturating_add(offset.saturating_mul(scale)),
+        y: y.saturating_sub(8_i32.saturating_mul(scale)),
+        w: width.saturating_mul(scale),
+        h: 16_i32.saturating_mul(scale),
+    }
 }
 
 fn battery(canvas: &mut Screen, status: &Status, x: i32, y: i32, scale: i32) -> Result<(), String> {
@@ -332,12 +382,15 @@ pub(super) fn panel(
     match settings.page {
         Page::Tor | Page::TorDetails => return tor::panel(canvas, layout, settings),
         Page::Applications => return preferences_panel(canvas, layout, settings),
+        Page::KeepRunning => return checklist_panel(canvas, layout, settings),
         Page::Wireless => return wireless::panel(canvas, layout, settings),
         Page::Storage => return storage::panel(canvas, layout, settings),
         Page::Updates => return update_panel(canvas, layout, settings),
         Page::Display => return display_panel(canvas, layout, settings, textures),
         Page::DateTime => return datetime_panel(canvas, layout, settings),
+        Page::Power => return saver_panel(canvas, layout, settings),
         Page::Device => return device_panel(canvas, layout, settings, textures),
+        Page::HomeTitle => return home_title_panel(canvas, layout, settings),
         Page::About => return about_panel(canvas, layout, settings),
         Page::Timezones => return zones_panel(canvas, layout, settings),
         Page::Home => (),
@@ -348,20 +401,43 @@ pub(super) fn panel(
 /// The overview uses simple category labels and one summary for the focused item.
 fn home_panel(canvas: &mut Screen, layout: &Layout, settings: &Settings) -> Result<(), String> {
     let rows = settings.home_rows();
-    for (index, (bounds, (title, _))) in
-        PanelLayout::home(layout).into_iter().zip(&rows).enumerate()
+    for (index, ((bounds, (title, _)), description)) in PanelLayout::home(layout)
+        .into_iter()
+        .zip(&rows)
+        .zip(crate::settings::HOME_DESCRIPTIONS)
+        .enumerate()
     {
         card(canvas, bounds, settings.selected == index)?;
+        let content = Rect {
+            x: bounds.x.saturating_add(8_i32),
+            w: bounds.w.saturating_sub(16_i32),
+            ..bounds
+        };
+        let line = 8_i32.saturating_mul(layout.text_scale);
+        if bounds.h < line.saturating_mul(2_i32).saturating_add(4_i32)
+            || content.w < 21_i32.saturating_mul(line)
+        {
+            label(canvas, title, content, layout.text_scale, TEXT)?;
+            continue;
+        }
+        let half = bounds.h / 2_i32;
         label(
             canvas,
             title,
-            Rect {
-                x: bounds.x.saturating_add(8_i32),
-                w: bounds.w.saturating_sub(16_i32),
-                ..bounds
-            },
+            Rect { h: half, ..content },
             layout.text_scale,
             TEXT,
+        )?;
+        label(
+            canvas,
+            description,
+            Rect {
+                y: content.y.saturating_add(half),
+                h: bounds.h.saturating_sub(half),
+                ..content
+            },
+            layout.text_scale,
+            MUTED,
         )?;
     }
     let summary = if settings.message.is_empty() {
@@ -384,14 +460,11 @@ fn home_panel(canvas: &mut Screen, layout: &Layout, settings: &Settings) -> Resu
         layout.text_scale,
         MUTED,
     )?;
-    for (position, (bounds, control)) in PanelLayout::footer(layout)
+    for (position, (bounds, (index, title))) in PanelLayout::home_footer(layout)
         .into_iter()
-        .zip(settings.footer_controls())
+        .zip(Settings::home_footer_controls())
         .enumerate()
     {
-        let Some((index, title)) = control else {
-            continue;
-        };
         let inset_bounds = Rect {
             x: bounds.x.saturating_add(2_i32),
             w: bounds.w.saturating_sub(4_i32),
@@ -403,7 +476,7 @@ fn home_panel(canvas: &mut Screen, layout: &Layout, settings: &Settings) -> Resu
             title,
             inset_bounds,
             layout.text_scale,
-            if position == 0 {
+            if position < 2 {
                 ACCENT
             } else if settings.status.power_controls && !settings.pending {
                 AMBER
@@ -413,6 +486,118 @@ fn home_panel(canvas: &mut Screen, layout: &Layout, settings: &Settings) -> Resu
         )?;
     }
     Ok(())
+}
+
+pub(super) fn saver_prompt(
+    canvas: &mut Screen,
+    layout: &Layout,
+    prompt: &crate::saver_prompt::Prompt,
+) -> Result<(), String> {
+    let frame = crate::saver_prompt::panel(layout);
+    let scale = layout.text_scale;
+    let padding = 8_i32.saturating_mul(scale);
+    canvas.set_draw_color(crate::renderer::theme::BACKGROUND);
+    canvas.fill_rect(rect(frame)?)?;
+    card(canvas, frame, true)?;
+    for (row, line) in ["Battery Saver is on.", &prompt.name, &prompt.readout()]
+        .into_iter()
+        .enumerate()
+    {
+        let row_index = i32::try_from(row).unwrap_or(0_i32);
+        text(
+            canvas,
+            line,
+            Rect {
+                x: frame.x.saturating_add(padding),
+                y: frame
+                    .y
+                    .saturating_add(padding)
+                    .saturating_add(row_index.saturating_mul(24_i32.saturating_mul(scale))),
+                w: frame.w.saturating_sub(padding.saturating_mul(2_i32)),
+                h: 20_i32.saturating_mul(scale),
+            },
+            scale,
+            if row == 0 { AMBER } else { TEXT },
+        )?;
+    }
+    for (index, (bounds, caption)) in crate::saver_prompt::buttons(layout)
+        .into_iter()
+        .zip(["Return to App", "Close App"])
+        .enumerate()
+    {
+        card(canvas, bounds, prompt.selected == index)?;
+        text(
+            canvas,
+            caption,
+            bounds,
+            scale,
+            if index == 1 && !prompt.can_close() {
+                theme::DISABLED
+            } else {
+                ACCENT
+            },
+        )?;
+    }
+    Ok(())
+}
+fn saver_panel(canvas: &mut Screen, layout: &Layout, settings: &Settings) -> Result<(), String> {
+    let status = &settings.status;
+    let saver = &status.saver;
+    let toggle = if settings.pending {
+        "Applying..."
+    } else if saver.enabled {
+        "On  /  Enter or tap to turn off"
+    } else if saver.recovering {
+        "Off  /  Enter or tap to retry restore"
+    } else if status.power_controls {
+        "Off  /  Enter or tap to turn on"
+    } else {
+        "Unavailable on this platform"
+    };
+    let charge = status.battery.map_or_else(
+        || "Unavailable".into(),
+        |pct| {
+            let suffix = if status.charging == Some(true) {
+                " (charging)"
+            } else if status.external_power == Some(true) {
+                " (plugged in)"
+            } else {
+                ""
+            };
+            format!("{}%{suffix}", pct.value())
+        },
+    );
+    let screen = if saver.screen.is_empty() {
+        "No cap"
+    } else {
+        &saver.screen
+    };
+    let cpu = if saver.cpu.is_empty() {
+        "No cap"
+    } else {
+        &saver.cpu
+    };
+    for (index, (bounds, (title, detail))) in PanelLayout::rows(layout, 4)
+        .into_iter()
+        .zip([
+            ("Battery Saver", toggle),
+            ("Battery level", charge.as_str()),
+            ("Brightness", screen),
+            ("CPU maximum", cpu),
+        ])
+        .enumerate()
+    {
+        option_row(
+            canvas,
+            layout,
+            bounds,
+            title,
+            detail,
+            index == 0 && settings.selected == 0,
+            MUTED,
+        )?;
+    }
+    panel_footer(canvas, layout, settings)
 }
 
 /// Shared two-line option row used by every Settings category.
@@ -545,37 +730,106 @@ fn preferences_panel(
     panel_footer(canvas, layout, settings)
 }
 
-/// About: read-only system information, no editable controls.
-fn about_panel(canvas: &mut Screen, layout: &Layout, settings: &Settings) -> Result<(), String> {
-    for ((title, value), bounds) in about_rows(settings)
+fn checklist_panel(
+    canvas: &mut Screen,
+    layout: &Layout,
+    settings: &Settings,
+) -> Result<(), String> {
+    let scale = layout.text_scale;
+    let setup = Rect {
+        y: layout.title.h,
+        h: 20_i32.saturating_mul(scale),
+        ..layout.title
+    };
+    label(
+        canvas,
+        if settings.policy_apps.is_empty() {
+            "No eligible apps"
+        } else if settings.policy.background_seconds == 0 {
+            "Auto-close is off. Checks are saved."
+        } else {
+            "Checked apps stay open when you leave."
+        },
+        setup,
+        scale,
+        MUTED,
+    )?;
+    for (index, (bounds, (name, duplicate_id, checked))) in PanelLayout::checklist(layout)
         .into_iter()
-        .zip(PanelLayout::rows(layout, 5))
+        .zip(settings.checklist_rows())
+        .enumerate()
     {
-        card(canvas, bounds, false)?;
+        card(canvas, bounds, settings.selected == index)?;
+        let marker = 36_i32.saturating_mul(scale);
+        text(
+            canvas,
+            if checked { "[x]" } else { "[ ]" },
+            Rect {
+                w: marker,
+                ..bounds
+            },
+            scale,
+            ACCENT,
+        )?;
         let content = Rect {
-            x: bounds.x.saturating_add(12_i32),
-            w: bounds.w.saturating_sub(24_i32),
+            x: bounds.x.saturating_add(marker),
+            w: bounds.w.saturating_sub(marker).saturating_sub(6),
             ..bounds
         };
-        label(
-            canvas,
-            &title,
-            Rect {
-                h: bounds.h / 2,
-                ..content
-            },
-            layout.text_scale,
-            MUTED,
-        )?;
+        if let Some(id) = duplicate_id {
+            let half = content.h / 2_i32;
+            label(canvas, name, Rect { h: half, ..content }, scale, INK)?;
+            label(
+                canvas,
+                id,
+                Rect {
+                    y: content.y.saturating_add(half),
+                    h: content.h.saturating_sub(half),
+                    ..content
+                },
+                scale,
+                MUTED,
+            )?;
+        } else {
+            label(canvas, name, content, scale, INK)?;
+        }
+    }
+    panel_footer(canvas, layout, settings)
+}
+
+/// About: read-only system information, no editable controls.
+fn about_panel(canvas: &mut Screen, layout: &Layout, settings: &Settings) -> Result<(), String> {
+    let scale = layout.text_scale;
+    let inset = 6_i32.saturating_mul(scale);
+    let count = 8_i32;
+    let height = layout
+        .footer
+        .y
+        .saturating_sub(layout.title.h)
+        .saturating_sub(inset.saturating_mul(2))
+        / count;
+    for (index, (title, value)) in (0_i32..count).zip(about_rows(settings)) {
+        let row = Rect {
+            x: layout.title.x.saturating_add(inset),
+            w: layout.title.w.saturating_sub(inset.saturating_mul(2)),
+            y: layout
+                .title
+                .h
+                .saturating_add(inset)
+                .saturating_add(height.saturating_mul(index)),
+            h: height,
+        };
+        let split = 112_i32.saturating_mul(scale);
+        label(canvas, &title, Rect { w: split, ..row }, scale, MUTED)?;
         label(
             canvas,
             &value,
             Rect {
-                y: bounds.y.saturating_add((bounds.h) / 2_i32),
-                h: bounds.h / 2,
-                ..content
+                x: row.x.saturating_add(split),
+                w: row.w.saturating_sub(split),
+                ..row
             },
-            layout.text_scale,
+            scale,
             INK,
         )?;
     }
@@ -586,9 +840,34 @@ fn about_panel(canvas: &mut Screen, layout: &Layout, settings: &Settings) -> Res
 fn about_rows(settings: &Settings) -> Vec<(String, String)> {
     let status = &settings.status;
     vec![
-        ("Vitrallis Shell".into(), display_version().to_owned()),
+        ("Version".into(), display_version().to_owned()),
         (
-            "Display".into(),
+            "CPU".into(),
+            status
+                .hardware
+                .cpu
+                .clone()
+                .unwrap_or_else(|| "Unavailable".into()),
+        ),
+        (
+            "CPU speed".into(),
+            status
+                .hardware
+                .cpu_speed
+                .clone()
+                .unwrap_or_else(|| "Unavailable".into()),
+        ),
+        (
+            "GPU".into(),
+            status
+                .hardware
+                .gpu
+                .clone()
+                .or_else(|| settings.active_gpu.clone())
+                .unwrap_or_else(|| "Unavailable".into()),
+        ),
+        (
+            "Renderer".into(),
             if settings.renderer.is_empty() {
                 "Unavailable".into()
             } else {
@@ -698,19 +977,25 @@ fn panel_footer(canvas: &mut Screen, layout: &Layout, settings: &Settings) -> Re
         Page::Home => "Enter: open   Esc: close",
         Page::Display => "Left/right: adjust   Esc: back",
         Page::DateTime => "Left/right: change   Enter: select",
-        Page::Device => "Left/right: timeout   Enter: select",
+        Page::Device if settings.selected == 2 => "Left/Right or Enter/tap",
+        Page::Device if settings.selected == 3 => "Enter or tap to edit Home title",
+        Page::Device => "Left/right: adjust   Enter: select",
         Page::Wireless if settings.selected < 2 => "Left: off   Right: on   Enter: toggle",
         Page::Wireless => "Enter: open   Esc: back",
-        Page::Applications => "Enter: change   Esc: back",
+        Page::Applications => "Enter: select   Esc: back",
+        Page::KeepRunning => "Enter/Space or tap to check",
+        Page::HomeTitle => "",
         Page::About => "Esc: back",
+        Page::Power => "Enter or tap: toggle   Esc: back",
         Page::Timezones => "Arrows: select   Enter: apply",
         Page::Storage => &storage_hint,
         Page::Updates | Page::Tor | Page::TorDetails => "Esc: back   Enter: select",
     };
     let display_hint = if matches!(
         settings.page,
-        Page::Display | Page::Device | Page::DateTime | Page::Wireless | Page::Applications
-    ) {
+        Page::Display | Page::DateTime | Page::Wireless
+    ) || (settings.page == Page::Device && settings.selected < 2)
+    {
         if settings.pending {
             "Applying setting..."
         } else {
@@ -927,14 +1212,17 @@ fn confirmation(
     )
 }
 
-/// Device: screen timeout and touch calibration.
+/// Screen timeout, touch calibration, startup splash and the Home title.
 fn device_panel(
     canvas: &mut Screen,
     layout: &Layout,
     settings: &Settings,
     textures: &[Option<Texture<'_>>],
 ) -> Result<(), String> {
-    let rows = PanelLayout::rows(layout, 2);
+    let rows = PanelLayout::rows(
+        layout,
+        i32::try_from(crate::settings::DEVICE_ROWS).unwrap_or(4_i32),
+    );
     for (index, bounds) in rows.into_iter().enumerate() {
         let (title, detail, color, kind) = match index {
             0 => (
@@ -943,10 +1231,31 @@ fn device_panel(
                 ACCENT,
                 Icon::Sun,
             ),
+            2 => (
+                "Boot splash",
+                if settings.startup_splash.0 {
+                    "On - show when Vitrallis starts"
+                } else {
+                    "Off - skip the animation"
+                }
+                .into(),
+                ACCENT,
+                Icon::Bolt,
+            ),
+            3 => (
+                "Home title",
+                if settings.home_title.as_str().is_empty() {
+                    "(blank)".into()
+                } else {
+                    settings.home_title.as_str().to_owned()
+                },
+                ACCENT,
+                Icon::Sun,
+            ),
             _ => (
                 "Calibrate touchscreen",
                 if settings.status.calibration {
-                    "Tap the targets; any key cancels".into()
+                    "Tap targets; any key cancels".into()
                 } else {
                     "Unavailable on this device".into()
                 },
@@ -1006,6 +1315,37 @@ fn device_panel(
         )?;
     }
     panel_footer(canvas, layout, settings)
+}
+
+fn home_title_panel(
+    canvas: &mut Screen,
+    layout: &Layout,
+    settings: &Settings,
+) -> Result<(), String> {
+    let [value, hint] = Settings::title_preview(layout);
+    let scale = layout.text_scale;
+    label(
+        canvas,
+        if settings.title_draft.is_empty() {
+            "(blank)"
+        } else {
+            &settings.title_draft
+        },
+        value,
+        scale,
+        TEXT,
+    )?;
+    let (message, color) = if settings.message.is_empty() {
+        ("Type or tap. Clear for blank.", MUTED)
+    } else {
+        (settings.message.as_str(), AMBER)
+    };
+    label(canvas, message, hint, scale, color)?;
+    for (index, caption, bounds) in settings.title_targets(layout) {
+        card(canvas, bounds, settings.selected == index)?;
+        text(canvas, &caption, bounds, scale, TEXT)?;
+    }
+    Ok(())
 }
 
 const fn wifi_label(wifi: Option<Wifi>) -> &'static str {

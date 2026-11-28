@@ -222,8 +222,15 @@ enum Readout {
     Status,
     Selection,
 }
+#[derive(Debug, Default)]
+struct CatalogRefresh {
+    deferred: bool,
+    pending: Option<Command>,
+}
+
 #[derive(Debug)]
 pub struct Center {
+    catalog: CatalogRefresh,
     pub open: bool,
     pub message: String,
     pub busy: bool,
@@ -254,6 +261,7 @@ pub struct Center {
 impl Default for Center {
     fn default() -> Self {
         Self {
+            catalog: CatalogRefresh::default(),
             open: false,
             message: "Refresh to load available apps".into(),
             busy: false,
@@ -297,6 +305,18 @@ impl Center {
         self.confirmation = None;
         self.send(Command::SelectInstalled(app.id.clone()));
         Ok(())
+    }
+
+    pub(crate) fn defer_catalog(&mut self, defer: bool) -> bool {
+        self.catalog.deferred = defer;
+        if !defer
+            && !self.busy
+            && let Some(command) = self.catalog.pending.take()
+        {
+            self.send(command);
+            return true;
+        }
+        false
     }
 
     pub fn show(&mut self) {
@@ -413,6 +433,15 @@ impl Center {
         changed
     }
     fn send(&mut self, command: Command) {
+        if self.catalog.deferred && matches!(command, Command::Scan | Command::Check) {
+            // An explicit check supersedes a passive scan. Never interrupt an
+            // active worker or disturb settings, installs, or recovery.
+            if self.catalog.pending.is_none() || matches!(command, Command::Check) {
+                self.catalog.pending = Some(command);
+            }
+            self.message = "Catalog refresh paused by Battery Saver".into();
+            return;
+        }
         self.readout = Readout::Status;
         if let Some(w) = &self.worker {
             if matches!(command, Command::Install(_)) {

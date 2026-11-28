@@ -40,8 +40,17 @@ fn replace(path: &Path, data: Option<&FileData>) -> Result<(), String> {
     match std::fs::remove_file(path) {
         Ok(()) => storage::sync(path.parent().ok_or("Missing parent")?),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(format!("Remove {}: {e}", path.display())),
     }
+}
+
+pub(super) fn preflight(writes: &[Write]) -> Result<(), String> {
+    for write in writes {
+        if write.before.is_some() || write.after.is_some() {
+            storage::preflight_write(&write.path)?;
+        }
+    }
+    Ok(())
 }
 fn value(data: Option<&FileData>) -> Value {
     data.map_or(
@@ -112,7 +121,8 @@ pub fn commit(journal: &Path, writes: &[Write], marker: &Path) -> Result<(), Str
         writes,
         |_| Ok(()),
         || {
-            std::fs::remove_file(marker).map_err(|e| e.to_string())?;
+            std::fs::remove_file(marker)
+                .map_err(|e| format!("Remove transaction marker {}: {e}", marker.display()))?;
             storage::sync(marker.parent().ok_or("Missing marker parent")?)
         },
     );
@@ -164,7 +174,8 @@ fn apply_validated(
             return Err("Files changed; check for updates again".into());
         }
     }
-    record(journal, writes)?;
+    record(journal, writes)
+        .map_err(|error| format!("Record transaction in {}: {error}", journal.display()))?;
     let result: Result<(), String> = (|| {
         for (i, w) in writes.iter().enumerate() {
             if storage::read(&w.path, metadata::BUNDLE_LIMIT)? != w.before {
@@ -180,7 +191,7 @@ fn apply_validated(
         }
         finalize()?;
         std::fs::rename(journal.join("pending.json"), journal.join("completed.json"))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format!("Finalize transaction in {}: {e}", journal.display()))?;
         storage::sync(journal)?;
         Ok(())
     })();
@@ -211,7 +222,8 @@ fn rollback(writes: &[Write]) -> Result<(), String> {
         if let Some(old) = &w.before {
             storage::atomic(&w.path, old)?;
         } else {
-            std::fs::remove_file(&w.path).map_err(|e| e.to_string())?;
+            std::fs::remove_file(&w.path)
+                .map_err(|e| format!("Remove {} during rollback: {e}", w.path.display()))?;
             storage::sync(w.path.parent().ok_or("Missing parent")?)?;
         }
     }

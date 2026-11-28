@@ -3,6 +3,7 @@ pub mod accounting;
 mod cache;
 mod discovery;
 mod install;
+mod layout;
 pub mod metadata;
 mod native;
 mod network;
@@ -358,8 +359,8 @@ fn install_one(
         return Err("No available update".into());
     }
     // Phase B: interactive running-app handling, unlocked.
-    let entry = uninstall::installed_entry(&loc.root(&row.package), &row.package)?;
-    let processes = running::Native.list(&entry)?;
+    let (entry, inspector) = uninstall::installed_process(&loc.root(&row.package), &row.package)?;
+    let processes = inspector.list(&entry)?;
     if !processes.is_empty() {
         use std::sync::atomic::{AtomicU64, Ordering};
         static PROMPT: AtomicU64 = AtomicU64::new(1);
@@ -383,7 +384,7 @@ fn install_one(
             {
                 Ok(Command::Answer(token, true)) if token == id => {
                     running::close(
-                        &running::Native,
+                        &inspector,
                         &entry,
                         &processes,
                         std::time::Duration::from_secs(8),
@@ -395,7 +396,7 @@ fn install_one(
             }
         }
     }
-    if !running::Native.list(&entry)?.is_empty() {
+    if !inspector.list(&entry)?.is_empty() {
         return Err("App started again; update skipped".into());
     }
     // Phase C: bundle download, unlocked and cancellable.
@@ -428,13 +429,14 @@ fn install_one(
     if !checked.ready {
         return Err("No available update".into());
     }
-    let current_entry = uninstall::installed_entry(&loc.root(&row.package), &row.package)?;
-    if !running::Native.list(&current_entry)?.is_empty() {
+    let (current_entry, current_inspector) =
+        uninstall::installed_process(&loc.root(&row.package), &row.package)?;
+    if !current_inspector.list(&current_entry)?.is_empty() {
         return Err("App started again; update skipped".into());
     }
     let planned =
         install::prepare_with_modes(loc, row.package.clone(), bundle.files, &bundle.modes)?;
-    if !running::Native.list(&current_entry)?.is_empty() {
+    if !current_inspector.list(&current_entry)?.is_empty() {
         return Err("App started again; update skipped".into());
     }
     cancellation(cancelled)?;

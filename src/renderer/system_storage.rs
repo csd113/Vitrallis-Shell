@@ -21,29 +21,24 @@ pub(super) fn panel(
                 .as_ref()
                 .and_then(|report| report.apps.get(index))
             {
-                let mut lines = vec![format!("{}  {}", app.name, app.total.label())];
+                let bundled = vitrallis_native::APPLICATIONS
+                    .iter()
+                    .any(|item| item.id == app.id);
+                let mut lines = vec![(app.name.clone(), app.total.label(), app.total.incomplete)];
                 lines.extend(
                     crate::app_center::accounting::PARTS
                         .iter()
                         .zip(&app.parts)
-                        .map(|(name, size)| format!("{name}: {}", size.label())),
+                        .enumerate()
+                        .map(|(part, (&name, size))| {
+                            if bundled && part == 1 {
+                                (name.into(), "Not applicable".into(), false)
+                            } else {
+                                storage_amount(name, size)
+                            }
+                        }),
                 );
-                lines.push(
-                    if matches!(
-                        app.id.as_str(),
-                        "io.vitrallis.mediacarousel" | "io.vitrallis.carouselrust"
-                    ) {
-                        "Carousel library shared; counted once.".into()
-                    } else {
-                        "Known locations; shared files counted once.".into()
-                    },
-                );
-                lines.push(
-                    app.total.issue.clone().unwrap_or_else(|| {
-                        "Data outside managed locations is not included.".into()
-                    }),
-                );
-                body(canvas, layout, &lines)?;
+                breakdown(canvas, layout, &lines)?;
             } else {
                 body(
                     canvas,
@@ -53,29 +48,82 @@ pub(super) fn panel(
             }
         }
         StorageView::Categories => {
-            let mut lines = Vec::new();
             if let Some(report) = &settings.storage.report {
-                lines.extend(
+                let mut rows = vec![storage_amount("App storage", &report.app_total)];
+                rows.extend(
                     report
                         .categories
                         .iter()
-                        .map(|(name, size)| format!("{name}: {}", size.label())),
+                        .map(|(name, size)| storage_amount(name, size)),
                 );
                 if let Some(Ok(disk)) = &settings.storage.disk {
-                    lines.push(format!(
-                        "Other / unscanned on /: ~{}",
-                        format_bytes(disk.used.saturating_sub(report.root_bytes))
+                    rows.push((
+                        "Other on / (est.)".into(),
+                        format!(
+                            "~{}",
+                            format_bytes(disk.used.saturating_sub(report.root_bytes))
+                        ),
+                        false,
                     ));
                 }
-                lines.push("Allocated bytes; separate mounts may differ.".into());
+                breakdown(canvas, layout, &rows)?;
             } else {
-                lines.push(storage_state(settings).into());
+                body(canvas, layout, &[storage_state(settings).into()])?;
             }
-            body(canvas, layout, &lines)?;
         }
     }
     panel_footer(canvas, layout, settings)
 }
+fn storage_amount(name: &str, size: &crate::storage::scan::Size) -> (String, String, bool) {
+    let amount = if size.incomplete && size.bytes == 0 {
+        size.reason().into()
+    } else {
+        size.label()
+    };
+    (name.into(), amount, size.incomplete)
+}
+
+fn breakdown(
+    canvas: &mut Screen,
+    layout: &Layout,
+    rows: &[(String, String, bool)],
+) -> Result<(), String> {
+    let top = layout.title.h.saturating_add(5);
+    let height = layout.footer.y.saturating_sub(top).saturating_sub(5) / 9_i32;
+    for (index, (name, value, partial)) in rows.iter().enumerate() {
+        let row_index = i32::try_from(index).map_err(|error| error.to_string())?;
+        let row = Rect {
+            x: layout.title.x.saturating_add(4),
+            y: top.saturating_add(row_index.saturating_mul(height)),
+            w: layout.title.w.saturating_sub(8),
+            h: height,
+        };
+        let width = row.w.saturating_mul(3) / 5_i32;
+        label(
+            canvas,
+            name,
+            Rect {
+                w: width.saturating_sub(4),
+                ..row
+            },
+            layout.text_scale,
+            INK,
+        )?;
+        label(
+            canvas,
+            value,
+            Rect {
+                x: row.x.saturating_add(width),
+                w: row.w.saturating_sub(width),
+                ..row
+            },
+            layout.text_scale,
+            if *partial { AMBER } else { MUTED },
+        )?;
+    }
+    Ok(())
+}
+
 pub(super) fn hint(settings: &Settings) -> String {
     if settings.storage.busy() {
         return "Scanning... you can leave this page".into();
@@ -105,7 +153,27 @@ pub(super) fn hint(settings: &Settings) -> String {
             settings.storage_start.saturating_add(4_usize).min(count)
         );
     }
-    "Arrows: select   Enter: open   Esc: back".into()
+    match settings.storage_view {
+        StorageView::Categories => "Approximate; >= means partial".into(),
+        StorageView::App(index) => settings
+            .storage
+            .report
+            .as_ref()
+            .and_then(|report| report.apps.get(index))
+            .map_or_else(
+                || "Esc: back".into(),
+                |app| {
+                    if app.total.incomplete {
+                        format!("Partial: {}. Refresh to retry.", app.total.reason())
+                    } else {
+                        "Only known locations; shared files count once".into()
+                    }
+                },
+            ),
+        StorageView::Overview | StorageView::Apps => {
+            "Arrows: select   Enter: open   Esc: back".into()
+        }
+    }
 }
 
 fn body(canvas: &mut Screen, layout: &Layout, lines: &[String]) -> Result<(), String> {
@@ -404,13 +472,7 @@ pub(in crate::renderer) fn qa(
     state.settings.storage.report = Some(Report {
         app_total: aggregate(apps.iter().map(|a| &a.total)),
         apps,
-        categories: vec![(
-            "Shell executable",
-            Size {
-                bytes: 3_200_000,
-                ..Size::default()
-            },
-        )],
+        categories: qa_categories(),
         root_bytes: 200_000_000,
         issue: None,
     });
@@ -441,4 +503,49 @@ pub(in crate::renderer) fn qa(
     save(canvas, state, "error")?;
     state.settings.page(original);
     Ok(())
+}
+
+#[cfg(test)]
+fn qa_categories() -> Vec<(&'static str, crate::storage::scan::Size)> {
+    use crate::storage::scan::Size;
+    vec![
+        (
+            "Shell executable",
+            Size {
+                bytes: 3_200_000,
+                ..Size::default()
+            },
+        ),
+        (
+            "App Center cache",
+            Size {
+                bytes: 24_000_000,
+                ..Size::default()
+            },
+        ),
+        ("Retained app files", Size::default()),
+        (
+            "Retained app data",
+            Size {
+                bytes: 82_000_000,
+                ..Size::default()
+            },
+        ),
+        ("Manager state/backups", Size::failed("Permission denied")),
+        (
+            "Shell data",
+            Size {
+                bytes: 12_000_000,
+                incomplete: true,
+                issue: Some("Scan limit reached".into()),
+            },
+        ),
+        (
+            "Shell configuration",
+            Size {
+                bytes: 4096,
+                ..Size::default()
+            },
+        ),
+    ]
 }

@@ -177,6 +177,64 @@ fn listed(command: &mut Command) -> Result<serde_json::Value, Box<dyn std::error
     Ok(serde_json::from_slice(&output.stdout)?)
 }
 
+#[test]
+fn pockethome_import_preserves_unicode_and_escapes_and_diagnoses_invalid_json()
+-> Result<(), Box<dyn std::error::Error>> {
+    use core::mem::DropGuard;
+    use std::os::unix::fs::DirBuilderExt;
+
+    let root = std::env::temp_dir()
+        .canonicalize()?
+        .join(format!("vitrallis-pocket-import-{}", std::process::id()));
+    // Own only the new test fixture, even if a command or assertion fails.
+    std::fs::DirBuilder::new().mode(0o700).create(&root)?;
+    let fixture = DropGuard::new(root, |path| {
+        if let Err(error) = std::fs::remove_dir_all(&path) {
+            eprintln!(
+                "Cannot clean PocketHome fixture {}: {error}",
+                path.display()
+            );
+        }
+    });
+    let config = fixture.join("config.json");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_vitrallis"));
+    let _listed_catalog = command
+        .env("HOME", &*fixture)
+        .env("XDG_CONFIG_HOME", fixture.join("config"))
+        .env("XDG_DATA_HOME", fixture.join("data"))
+        .arg("--app-config")
+        .arg(&config)
+        .arg("--assets")
+        .arg(&*fixture)
+        .arg("--list-apps");
+    let data = r#"{"pages":[{"name":"Apps","items":[{"name":"Café \",]\" 雪","shell":"/bin/sh","icon":"",},],},],}"#;
+    std::fs::write(&config, data)?;
+    let catalog = listed(&mut command)?;
+    let apps = catalog_field(&catalog, "/apps")?
+        .as_array()
+        .ok_or("Missing app list")?;
+    assert!(
+        apps.iter().any(
+            |app| app.get("name").and_then(serde_json::Value::as_str) == Some("Café \",]\" 雪")
+        )
+    );
+    assert_eq!(std::fs::read_to_string(&config)?, data);
+
+    let invalid = r#"{"pages":[,]}"#;
+    std::fs::write(&config, invalid)?;
+    let broken = listed(&mut command)?;
+    assert!(
+        catalog_field(&broken, "/diagnostics/0")?
+            .as_str()
+            .is_some_and(|error| error.contains("invalid JSON"))
+    );
+    assert_eq!(std::fs::read_to_string(&config)?, invalid);
+    // Report cleanup errors on success. On any early return the guard reports
+    // them without masking the original failing assertion or I/O error.
+    std::fs::remove_dir_all(DropGuard::dismiss(fixture))?;
+    Ok(())
+}
+
 fn catalog_field<'a>(
     catalog: &'a serde_json::Value,
     path: &str,

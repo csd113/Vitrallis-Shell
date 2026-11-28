@@ -14,8 +14,29 @@ pub(super) const REFRESH: usize = 11;
 pub(super) const RESTORE: usize = 12;
 pub(super) const RESTART: usize = 13;
 pub(super) const SHUTDOWN: usize = 14;
+pub(super) const POWER_SETTINGS: usize = 15;
 
 impl Settings {
+    pub const fn home_footer_controls() -> [(usize, &'static str); 4] {
+        [
+            (BACK, "Close"),
+            (POWER_SETTINGS, "Power"),
+            (RESTART, "Restart"),
+            (SHUTDOWN, "Power off"),
+        ]
+    }
+
+    pub(super) fn home_footer_neighbor(&self, direction: Direction) -> Option<usize> {
+        let row = Self::home_footer_controls();
+        let index = row.iter().position(|item| item.0 == self.selected)?;
+        let neighbor = if direction == Direction::Left {
+            index.checked_sub(1)?
+        } else {
+            index.saturating_add(1)
+        };
+        row.get(neighbor).map(|item| item.0)
+    }
+
     pub const fn footer_controls(&self) -> [Option<(usize, &'static str)>; 3] {
         if self.confirmation.is_some() {
             return [None; 3];
@@ -31,8 +52,27 @@ impl Settings {
                 Some((BACK, "Back")),
                 Some((NEXT, "Next >")),
             ],
+            Page::KeepRunning => [
+                Some((BACK, "< Back")),
+                if self.policy_start > 0 {
+                    Some((PREVIOUS, "< Previous"))
+                } else {
+                    None
+                },
+                if self
+                    .policy_start
+                    .saturating_add(super::preferences::CHECKLIST_ROWS)
+                    < self.policy_apps.len()
+                {
+                    Some((NEXT, "Next >"))
+                } else {
+                    None
+                },
+            ],
             Page::Storage => match self.storage_view {
-                super::StorageView::Overview => {
+                super::StorageView::Overview
+                | super::StorageView::App(_)
+                | super::StorageView::Categories => {
                     [Some((BACK, "< Back")), Some((REFRESH, "Refresh")), None]
                 }
                 super::StorageView::Apps => [
@@ -40,9 +80,6 @@ impl Settings {
                     Some((REFRESH, "Previous")),
                     Some((NEXT, "Next >")),
                 ],
-                super::StorageView::App(_) | super::StorageView::Categories => {
-                    [Some((BACK, "< Back")), None, None]
-                }
             },
             // The restore control is offered only while a validated previous
             // generation exists and no update action is already pending.
@@ -59,12 +96,14 @@ impl Settings {
             {
                 [Some((BACK, "< Back")), Some((RESTORE, "Restore")), None]
             }
+            Page::HomeTitle => [None; 3],
             Page::Display
             | Page::DateTime
             | Page::Wireless
             | Page::Tor
             | Page::TorDetails
             | Page::Applications
+            | Page::Power
             | Page::Device
             | Page::Updates
             | Page::About => [Some((BACK, "< Back")), None, None],
@@ -114,6 +153,8 @@ impl Settings {
                     }
                     _ => self.back(),
                 },
+                Page::KeepRunning if index == PREVIOUS => self.checklist_page(false),
+                Page::KeepRunning if index == NEXT => self.checklist_page(true),
                 Page::Storage if index == REFRESH => {
                     self.storage_input(Action::Activate);
                 }
@@ -130,6 +171,8 @@ impl Settings {
                     self.clear_pointer();
                 }
                 Page::Home
+                | Page::HomeTitle
+                | Page::KeepRunning
                 | Page::Display
                 | Page::DateTime
                 | Page::Wireless
@@ -137,6 +180,7 @@ impl Settings {
                 | Page::TorDetails
                 | Page::Applications
                 | Page::Storage
+                | Page::Power
                 | Page::Device
                 | Page::Updates
                 | Page::About => self.back(),
@@ -160,12 +204,15 @@ impl Settings {
     pub(super) fn content_rows(&self) -> usize {
         match self.page {
             Page::Home => super::HOME_ROWS,
-            Page::Display | Page::DateTime | Page::Device | Page::Updates => 2,
+            Page::Display | Page::DateTime | Page::Updates => 2,
+            Page::Device => super::DEVICE_ROWS,
+            Page::Power => 1,
             Page::Timezones => self.visible_zones(),
             Page::Wireless => super::wireless::WIRELESS_ROWS,
             Page::Tor => 6,
             Page::Applications => super::preferences::APP_ROWS,
-            Page::About | Page::TorDetails | Page::Storage => 0,
+            Page::KeepRunning => self.visible_policy_rows(),
+            Page::About | Page::TorDetails | Page::Storage | Page::HomeTitle => 0,
         }
     }
 

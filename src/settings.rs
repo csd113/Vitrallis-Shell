@@ -1,10 +1,14 @@
 //! Shared System Settings screen, independent of hardware commands and paths.
 mod device;
+
+pub const DEVICE_ROWS: usize = 4;
+const HOME_TITLE_ROW: usize = 3;
 mod footer;
 mod geometry;
+mod home_title;
 #[cfg(test)]
 mod keyboard_tests;
-mod pointer;
+pub mod pointer;
 pub mod preferences;
 mod storage;
 mod tor;
@@ -64,8 +68,11 @@ pub enum Page {
     Tor,
     TorDetails,
     Applications,
+    KeepRunning,
     Storage,
     Device,
+    Power,
+    HomeTitle,
     Updates,
     About,
 }
@@ -73,6 +80,16 @@ pub enum Page {
 /// Large home options, in display order. Two columns by four rows.
 pub const HOME_ROWS: usize = 8;
 const HOME_COLUMNS: usize = 2;
+pub const HOME_DESCRIPTIONS: [&str; HOME_ROWS] = [
+    "Brightness, volume",
+    "Clock, time zone",
+    "Wi-Fi, Bluetooth, Tor",
+    "Keep running, auto-close",
+    "Disk and app usage",
+    "Title, timeout, splash",
+    "Check or restore",
+    "Version and hardware",
+];
 const HOME: [Page; HOME_ROWS] = [
     Page::Display,
     Page::DateTime,
@@ -99,6 +116,8 @@ pub const fn parent(page: Page) -> Page {
         Page::Timezones => Page::DateTime,
         Page::TorDetails => Page::Tor,
         Page::Tor => Page::Wireless,
+        Page::HomeTitle => Page::Device,
+        Page::KeepRunning => Page::Applications,
         Page::Home
         | Page::Display
         | Page::DateTime
@@ -107,7 +126,8 @@ pub const fn parent(page: Page) -> Page {
         | Page::Storage
         | Page::Device
         | Page::Updates
-        | Page::About => Page::Home,
+        | Page::About
+        | Page::Power => Page::Home,
     }
 }
 
@@ -150,8 +170,12 @@ pub enum SystemState {
 #[derive(Debug, Default)]
 pub struct Settings {
     pub policy: crate::preferences::Policy,
+    pub startup_splash: crate::preferences::StartupSplash,
+    pub home_title: crate::preferences::HomeTitle,
+    pub title_draft: String,
+    title_keyboard: crate::text_entry::KeyboardPage,
     pub policy_apps: Vec<(String, String)>,
-    pub policy_app: usize,
+    pub policy_start: usize,
     pub tor: crate::tor::Snapshot,
     pub tor_control: Option<crate::tor::Control>,
     pub storage: crate::storage::Storage,
@@ -178,6 +202,7 @@ pub struct Settings {
     pub queued: [Option<Percent>; 2],
     /// Active renderer description, shown read-only on the About page.
     pub renderer: String,
+    pub active_gpu: Option<String>,
     contact: Option<(pointer::ContactId, usize)>,
     preview: Option<Percent>,
 }
@@ -197,6 +222,7 @@ impl Settings {
         self.confirmation = None;
         self.update_confirmation = None;
         self.selected = 0;
+        self.title_draft.clear();
         self.clear_pointer();
     }
     pub fn lost_focus(&mut self) {
@@ -245,6 +271,10 @@ impl Settings {
         if self.confirmation.is_some() {
             return self.power_input(action);
         }
+        if self.page == Page::HomeTitle {
+            self.title_input(action);
+            return None;
+        }
         if self.page == Page::Storage {
             self.storage_input(action);
             return None;
@@ -266,10 +296,15 @@ impl Settings {
                 self.preferences_input(action);
                 None
             }
+            Page::KeepRunning => {
+                self.checklist_input(action);
+                None
+            }
             Page::Updates => self.update_input(action),
             Page::Device => self.device_input(action),
+            Page::Power => self.saver_input(action),
             Page::About => self.about_input(action),
-            Page::Storage => None,
+            Page::Storage | Page::HomeTitle => None,
         }
     }
     /// Home menu: two columns of large options. Escape closes Settings here.
@@ -296,14 +331,24 @@ impl Settings {
                 };
             }
             Action::Move(_) if self.selected >= HOME_ROWS => {
-                let _handled_movement = self.footer_input(action);
+                if let Action::Move(direction @ (Direction::Left | Direction::Right)) = action
+                    && let Some(target) = self.home_footer_neighbor(direction)
+                {
+                    self.selected = target;
+                }
             }
             Action::Move(direction) => {
                 self.selected = grid_move(self.selected, direction, HOME_ROWS, HOME_COLUMNS);
             }
             Action::SelectAndActivate(index)
                 if index < HOME_ROWS
-                    || [BACK, footer::RESTART, footer::SHUTDOWN].contains(&index) =>
+                    || [
+                        BACK,
+                        footer::RESTART,
+                        footer::SHUTDOWN,
+                        footer::POWER_SETTINGS,
+                    ]
+                    .contains(&index) =>
             {
                 self.selected = index;
                 return self.home_input(Action::Activate);
@@ -311,6 +356,8 @@ impl Settings {
             Action::Activate | Action::SelectAndActivate(_) => {
                 if self.selected == BACK {
                     self.cancel();
+                } else if self.selected == footer::POWER_SETTINGS {
+                    self.page(Page::Power);
                 } else if self.selected == footer::RESTART {
                     self.begin_power(Power::Reboot);
                 } else if self.selected == footer::SHUTDOWN {
@@ -320,6 +367,24 @@ impl Settings {
                 }
             }
             Action::Page(_) | Action::Back | Action::System => {}
+        }
+        None
+    }
+    fn saver_input(&mut self, action: Action) -> Option<Request> {
+        match action {
+            Action::Back | Action::System => self.page(Page::Home),
+            Action::Move(direction) => self.move_rows(direction),
+            Action::Activate | Action::SelectAndActivate(0)
+                if self.selected == 0 || action == Action::SelectAndActivate(0) =>
+            {
+                self.selected = 0;
+                if !self.pending && self.status.power_controls {
+                    let enabled = !self.status.saver.enabled && !self.status.saver.recovering;
+                    return Some(Request::Control(Control::BatterySaver(enabled)));
+                }
+                self.message = "Battery Saver controls unavailable".into();
+            }
+            Action::Activate | Action::SelectAndActivate(_) | Action::Page(_) => (),
         }
         None
     }
@@ -504,7 +569,7 @@ impl Settings {
                 ),
             ),
             (
-                "Applications".into(),
+                "Background Apps".into(),
                 if self.policy.background_seconds == 0 {
                     "Background apps stay open".into()
                 } else {
@@ -516,14 +581,10 @@ impl Settings {
             ),
             ("Storage".into(), self.storage_summary()),
             (
-                "Device".into(),
+                "Screen & Startup".into(),
                 format!(
-                    "Screen timeout: {}",
-                    match self.status.screen_timeout {
-                        Some(0) => "Never".to_owned(),
-                        Some(seconds) => format!("{} min", (seconds / 60).max(1)),
-                        None => "Unavailable".to_owned(),
-                    }
+                    "Boot splash: {}",
+                    if self.startup_splash.0 { "On" } else { "Off" }
                 ),
             ),
             ("Software Updates".into(), self.update_summary()),
@@ -769,6 +830,7 @@ mod tests {
             assert_eq!(settings.page, page, "home option {index}");
             assert_eq!(settings.input(Action::Back), None);
             assert_eq!(settings.page, parent(page));
+            assert_eq!(settings.selected, index, "restore the category's focus");
             if page != Page::Home {
                 // A single action returns to the home menu, never out of Settings.
                 assert!(settings.open);

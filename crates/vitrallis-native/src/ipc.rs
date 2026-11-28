@@ -164,9 +164,18 @@ pub fn focus(path: &Path) -> io::Result<()> {
 /// # Errors
 /// Reports an absent native inbox or failed delivery.
 pub fn close_if_safe(path: &Path) -> io::Result<()> {
+    send_close(path, b"close-if-safe")
+}
+/// Request the Terminal's ordinary confirmation, never an unattended quit.
+/// # Errors
+/// Reports an absent inbox or failed request delivery.
+pub fn confirm_close(path: &Path) -> io::Result<()> {
+    send_close(path, b"confirm-close")
+}
+fn send_close(path: &Path, message: &[u8]) -> io::Result<()> {
     let sender = UnixDatagram::unbound()?;
     sender.set_nonblocking(true)?;
-    if sender.send_to(b"close-if-safe", path)? != b"close-if-safe".len() {
+    if sender.send_to(message, path)? != message.len() {
         return Err(io::Error::other(
             "Native close request was not delivered in full",
         ));
@@ -176,6 +185,7 @@ pub fn close_if_safe(path: &Path) -> io::Result<()> {
 /// One blocking IPC thread only when launched by Vitrallis. Requests never repaint while idle.
 pub struct Inbox {
     close_requested: Arc<AtomicBool>,
+    confirm_requested: Arc<AtomicBool>,
     receiver: mpsc::Receiver<PathBuf>,
     overflow: Arc<AtomicBool>,
     path: PathBuf,
@@ -218,6 +228,8 @@ impl Inbox {
         let dropped = Arc::clone(&overflow);
         let close_requested = Arc::new(AtomicBool::new(false));
         let close = Arc::clone(&close_requested);
+        let confirm_requested = Arc::new(AtomicBool::new(false));
+        let confirm = Arc::clone(&confirm_requested);
         let spawned_worker = thread::Builder::new()
             .name("native-inbox".into())
             .stack_size(128 * 1024)
@@ -233,8 +245,12 @@ impl Inbox {
                                 eprintln!("Native inbox returned an invalid datagram length");
                                 break;
                             };
-                            if message == b"close-if-safe" {
-                                close.store(true, Ordering::Release);
+                            if let Some(request) = match message {
+                                b"close-if-safe" => Some(&close),
+                                b"confirm-close" => Some(&confirm),
+                                _ => None,
+                            } {
+                                request.store(true, Ordering::Release);
                                 if let Err(error) = crate::ui::wake(&sender) {
                                     eprintln!("Native close wake: {error}");
                                 }
@@ -291,6 +307,7 @@ impl Inbox {
         };
         Ok(Self {
             close_requested,
+            confirm_requested,
             receiver,
             overflow,
             path,
@@ -304,6 +321,12 @@ impl Inbox {
     pub fn take_close_request(&self) -> bool {
         self.close_requested.swap(false, Ordering::AcqRel)
     }
+    /// Consume a request to display the app's normal confirmation.
+    #[must_use]
+    pub fn take_close_confirmation(&self) -> bool {
+        self.confirm_requested.swap(false, Ordering::AcqRel)
+    }
+
     /// # Errors
     /// Reports request overflow instead of silently dropping an open request.
     pub fn receive(&self) -> Result<Option<PathBuf>, String> {

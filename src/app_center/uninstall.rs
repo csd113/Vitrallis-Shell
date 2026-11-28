@@ -14,7 +14,8 @@ use std::{
 /// works for removed/custom repositories and never acquires a remote catalog.
 pub(super) fn local_package(loc: &Locations, id: &str) -> Result<metadata::Package, String> {
     metadata::identity(id)?;
-    let root = loc.apps().join(id);
+    loc.check_layout(id)?;
+    let root = loc.root_id(id);
     let receipt = install::receipt(&root)?.ok_or("No installed app receipt; uninstall refused")?;
     if metadata::field(&receipt, "id")?.as_str() != Some(id) {
         return Err("Installed receipt ID differs; uninstall refused".into());
@@ -53,15 +54,16 @@ pub(super) fn local_package(loc: &Locations, id: &str) -> Result<metadata::Packa
 
 pub fn uninstall(loc: &Locations, package: &metadata::Package) -> Result<(), String> {
     use running::Processes;
-    metadata::identity(&package.id)?;
+    loc.check_layout(&package.id)?;
     let root = loc.root(package);
-    let entry = installed_entry(&root, package)?;
-    if !running::Native.list(&entry)?.is_empty() {
+    let (entry, processes) = installed_process(&root, package)?;
+    if !processes.list(&entry)?.is_empty() {
         return Err("Close the app before uninstalling; no files were removed".into());
     }
     install::recover(loc, package)?;
     let writes = plan(loc, package)?;
-    if !running::Native.list(&entry)?.is_empty() {
+    transaction::preflight(&writes)?;
+    if !processes.list(&entry)?.is_empty() {
         return Err("App started again; uninstall cancelled".into());
     }
     let marker = root.join(".installation-pending");
@@ -97,16 +99,30 @@ pub(super) fn installed_entry(
     root: &Path,
     p: &metadata::Package,
 ) -> Result<std::path::PathBuf, String> {
+    installed_process(root, p).map(|(entry, _)| entry)
+}
+
+pub(super) fn installed_process(
+    root: &Path,
+    p: &metadata::Package,
+) -> Result<(std::path::PathBuf, running::Native), String> {
     if let Some(file) = storage::read(&root.join("app.toml"), metadata::FILE_LIMIT)? {
         let manifest = metadata::manifest(&file.bytes)?;
         if metadata::field(&manifest, "id")?.as_str() != Some(p.id.as_str()) {
-            return Err("Installed app ID differs; uninstall refused".into());
+            return Err("Installed app ID differs; operation refused".into());
         }
-        return Ok(root.join(metadata::manifest_entry(&manifest)?));
+        return Ok((
+            root.join(metadata::manifest_entry(&manifest)?),
+            running::Native::for_runtime(&metadata::RuntimeKind::parse(&manifest)?),
+        ));
     }
     metadata::path(&p.entry)?;
-    Ok(root.join(&p.entry))
+    Ok((
+        root.join(&p.entry),
+        running::Native::for_runtime(&p.runtime),
+    ))
 }
+
 fn plan(loc: &Locations, p: &metadata::Package) -> Result<Vec<Write>, String> {
     let root = loc.root(p);
     let installed_receipt = install::receipt(&root)?;

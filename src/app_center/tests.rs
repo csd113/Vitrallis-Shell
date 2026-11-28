@@ -187,6 +187,7 @@ pub(super) fn locations() -> Result<(crate::test_support::Scratch, Locations), S
     let loc = Locations {
         state: data.join("vitrallis/app-center"),
         sources: home.join(".config/vitrallis/app-center.json"),
+        documents: home.join("Documents"),
         home,
         data,
     };
@@ -859,7 +860,7 @@ fn running_app_identity_is_rechecked_and_only_exact_script_is_closed() -> Result
             .map_err(|e| e.to_string())?,
     );
     std::thread::sleep(std::time::Duration::from_millis(100));
-    let native = running::Native;
+    let native = running::Native::default();
     let identities = native.list(&script)?;
     let identity = identities
         .iter()
@@ -1636,7 +1637,7 @@ fn uninstall_refuses_a_running_app_without_removing_files() -> Result<(), String
             .map_err(|e| e.to_string())?,
     );
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    while running::Native.list(&entry)?.is_empty() {
+    while running::Native::default().list(&entry)?.is_empty() {
         if std::time::Instant::now() > deadline {
             return Err("running app not detected".into());
         }
@@ -1776,6 +1777,7 @@ fn physical_python_first_installs() -> Result<(), String> {
         data: home.join(".local/share"),
         state: home.join(".local/share/vitrallis/app-center"),
         sources: home.join(".config/vitrallis/app-center.json"),
+        documents: home.join("Documents"),
         home,
     };
     for suffix in ["one", "two", "three"] {
@@ -1859,6 +1861,7 @@ fn physical_python_managed_update() -> Result<(), String> {
         data: home.join(".local/share"),
         state: home.join(".local/share/vitrallis/app-center"),
         sources: home.join(".config/vitrallis/app-center.json"),
+        documents: home.join("Documents"),
         home,
     };
     let sources = Sources::load(&loc.sources)?;
@@ -2363,5 +2366,181 @@ fn cancelled_install_releases_lock_and_leaves_no_trace() -> Result<(), String> {
     assert!(!loc.root(&p).exists());
     assert!(!loc.root(&p).join(".installation-pending").exists());
     drop(storage::Lock::take(&loc.state)?);
+    Ok(())
+}
+
+/// Uses a genuinely inaccessible procfs executable in a disposable unprivileged
+/// session. Run with a non-root Linux UID and a private PID namespace.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "Requires an unprivileged Linux procfs fixture"]
+fn music_layout_uninstall_ignores_unrelated_nondumpable_process() -> Result<(), String> {
+    struct Offline;
+    impl network::Fetch for Offline {
+        fn fetch(&self, _: &str, _: usize) -> Result<Vec<u8>, String> {
+            Err("No network permitted".into())
+        }
+    }
+    let (_scratch, loc) = locations()?;
+    let ready = loc.home.join("ready");
+    let process = std::process::Command::new("/usr/bin/python3").args([
+        "-c",
+        "import ctypes,pathlib,sys,time; assert ctypes.CDLL(None).prctl(4,0,0,0,0)==0; pathlib.Path(sys.argv[1]).touch(); time.sleep(30)",
+    ]).arg(&ready).spawn().map_err(|error| error.to_string())?;
+    let mut child = core::mem::DropGuard::new(process, |mut owned| {
+        crate::process::cleanup_child(&mut owned);
+    });
+    let start = std::time::Instant::now();
+    while !ready.is_file() {
+        if start.elapsed() >= std::time::Duration::from_secs(3) {
+            return Err("Fixture did not become nondumpable".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let executable = format!("/proc/{}/exe", child.id());
+    let denied = std::fs::read_link(&executable)
+        .err()
+        .ok_or("Fixture did not produce EACCES")?;
+    assert_eq!(denied.raw_os_error(), Some(13));
+
+    let (mut package, mut files) = generic()?;
+    // Exact published Music package layout at the catalog's pinned commit.
+    // The catalog omits app-local tests; every packaged source is Git 100644.
+    // Directories are created by App Center.
+    package.id = "io.vitrallis.music".into();
+    package.name = "Music".into();
+    package.version = metadata::version("0.1.1")?;
+    package.directory = "apps/music".into();
+    package.commit = "ad32a6755ced427e6206c6e2b13b88cb891799da".into();
+    let _removed = files.remove("assets/greeting.txt");
+    for path in [
+        "CHANGELOG.md",
+        "LICENSE",
+        "assets/README.md",
+        "owned_child.py",
+        "player.py",
+        "storage.py",
+    ] {
+        let _previous = files.insert(path.into(), b"# exact-layout fixture\n".to_vec());
+    }
+    let manifest = b"manifest_version = 1\nname = \"Music\"\nid = \"io.vitrallis.music\"\nversion = \"0.1.1\"\nruntime = \"python\"\nentry = \"main.py\"\n[permissions]\nnetwork = false\naudio = true\nstorage = true\n";
+    let _previous = files.insert("app.toml".into(), manifest.to_vec());
+    package.permissions = metadata::field(&metadata::manifest(manifest)?, "permissions")?.clone();
+    let music = inventory(package, &files);
+    install::install(&loc, &install::prepare(&loc, music.clone(), files)?)?;
+    let program = loc.root(&music);
+    let record = install::receipt(&program)?.ok_or("Missing install receipt")?;
+    assert_eq!(
+        record.get("id").and_then(serde_json::Value::as_str),
+        Some(music.id.as_str())
+    );
+    let data = loc.app_data(&music.id)?.join("Settings/volume");
+    let saved = FileData {
+        bytes: b"68".to_vec(),
+        mode: 0o600,
+    };
+    storage::atomic(&data, &saved)?;
+
+    let (send, commands) = mpsc::channel();
+    let (updates, receive) = mpsc::channel();
+    send.send(Command::SelectInstalled(music.id.clone()))
+        .map_err(|error| error.to_string())?;
+    send.send(Command::Uninstall(music.key()))
+        .map_err(|error| error.to_string())?;
+    drop(send);
+    service(&loc, &commands, &updates, &AtomicBool::new(false), &Offline);
+    let events = receive.try_iter().collect::<Vec<_>>();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Update::Done(Err(_), _))),
+        "{events:?}"
+    );
+    assert!(!program.join("main.py").exists());
+    assert_eq!(storage::read(&data, 20)?, Some(saved));
+    assert!(
+        child
+            .try_wait()
+            .map_err(|error| error.to_string())?
+            .is_none()
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn read_only_package_directory_refuses_update_and_removal_without_mutation() -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let (_scratch, loc) = locations()?;
+    let (initial, files) = generic()?;
+    install::install(
+        &loc,
+        &install::prepare(&loc, initial.clone(), files.clone())?,
+    )?;
+    let program = loc.root(&initial);
+    let assets = program.join("assets");
+    let payload = assets.join("greeting.txt");
+    let original = storage::read(&payload, 1024)?.ok_or("fixture payload missing")?;
+    let saved = loc.app_data(&initial.id)?.join("Settings/test.txt");
+    storage::atomic(&saved, &original)?;
+    std::fs::set_permissions(&assets, std::fs::Permissions::from_mode(0o500))
+        .map_err(|error| error.to_string())?;
+    // Always restore only this disposable fixture's original writable mode.
+    // The production operation does not try to repair it.
+    let restricted = core::mem::DropGuard::new(assets.clone(), |directory| {
+        if let Err(error) =
+            std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))
+        {
+            eprintln!(
+                "Restore disposable directory {}: {error}",
+                directory.display()
+            );
+        }
+    });
+
+    let mut next = initial.clone();
+    next.version = metadata::version("0.2.0")?;
+    next.commit = "b".repeat(40);
+    let mut revised = files;
+    for path in ["app.toml", "assets/greeting.txt"] {
+        let bytes = revised.get_mut(path).ok_or("Missing update fixture")?;
+        if path == "app.toml" {
+            let original_manifest =
+                std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
+            *bytes = original_manifest.replace("0.1.0", "0.2.0").into_bytes();
+        } else {
+            *bytes = b"Updated fixture".to_vec();
+        }
+    }
+    let updated = inventory(next, &revised);
+    let update = install::prepare(&loc, updated, revised)
+        .and_then(|plan| install::install(&loc, &plan))
+        .err()
+        .ok_or("Read-only package unexpectedly updated")?;
+    let removal = uninstall::uninstall(&loc, &initial)
+        .err()
+        .ok_or("Read-only package unexpectedly removed")?;
+    for message in [update, removal] {
+        assert!(message.contains(&assets.display().to_string()), "{message}");
+        assert!(
+            message.contains("owner-writable") || message.contains("Permission denied"),
+            "{message}"
+        );
+    }
+    assert_eq!(storage::read(&payload, 1024)?, Some(original.clone()));
+    assert_eq!(storage::read(&saved, 1024)?, Some(original));
+    assert!(!program.join(".installation-pending").exists());
+    let mode = std::fs::metadata(&assets)
+        .map_err(|error| error.to_string())?
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o500);
+    drop(restricted);
+    // Read-only receipt-owned files are unlinkable inside a writable directory.
+    std::fs::set_permissions(&payload, std::fs::Permissions::from_mode(0o400))
+        .map_err(|error| error.to_string())?;
+    uninstall::uninstall(&loc, &initial)?;
+    assert!(!payload.exists());
+    assert!(saved.is_file());
     Ok(())
 }

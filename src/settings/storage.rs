@@ -15,19 +15,38 @@ pub enum StorageView {
 impl Settings {
     pub fn poll_storage(&mut self) -> bool {
         let snapshot = self.storage.snapshot;
+        let current_app = if let StorageView::App(index) = self.storage_view {
+            self.storage
+                .report
+                .as_ref()
+                .and_then(|report| report.apps.get(index))
+                .map(|app| app.id.clone())
+        } else {
+            None
+        };
         let dirty = self
             .storage
             .poll(self.open && self.page == super::Page::Storage);
         if self.storage.snapshot != snapshot {
-            self.storage_snapshot_changed();
+            self.storage_snapshot_changed(current_app.as_deref());
         }
         dirty
     }
-    fn storage_snapshot_changed(&mut self) {
+    fn storage_snapshot_changed(&mut self, app_id: Option<&str>) {
         self.storage_start = 0;
         if let StorageView::App(_) = self.storage_view {
-            self.storage_view = StorageView::Apps;
-            self.selected = 0;
+            if let Some(index) = self.storage.report.as_ref().and_then(|report| {
+                report
+                    .apps
+                    .iter()
+                    .position(|app| Some(app.id.as_str()) == app_id)
+            }) {
+                self.storage_start = (index / 4).saturating_mul(4);
+                self.storage_view = StorageView::App(index);
+            } else {
+                self.storage_view = StorageView::Apps;
+                self.selected = 0;
+            }
         }
         if self.storage_view == StorageView::Apps
             && self.selected < BACK
@@ -72,7 +91,7 @@ impl Settings {
             }
             Action::Activate => match self.selected {
                 BACK => self.storage_input(Action::Back),
-                REFRESH if self.storage_view == StorageView::Overview => self.storage.refresh(),
+                REFRESH if self.storage_view != StorageView::Apps => self.storage.refresh(),
                 REFRESH if self.storage_view == StorageView::Apps => {
                     self.storage_input(Action::Page(false));
                 }
@@ -158,10 +177,10 @@ mod tests {
         assert_eq!(settings.storage_view, StorageView::Categories);
         assert_eq!(settings.input(Action::Back), None);
         settings.selected = REFRESH;
-        settings.storage_snapshot_changed();
+        settings.storage_snapshot_changed(None);
         assert_eq!(settings.selected, REFRESH);
         settings.storage_view = StorageView::App(20);
-        settings.storage_snapshot_changed();
+        settings.storage_snapshot_changed(None);
         assert_eq!(settings.storage_view, StorageView::Apps);
         assert_eq!(settings.selected, BACK);
     }

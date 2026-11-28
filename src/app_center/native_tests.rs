@@ -113,7 +113,7 @@ fn run_and_close(
             .checked_add(Duration::from_secs(5))
             .ok_or("Native fixture deadline overflow")?;
         let identities = loop {
-            let identities = running::Native.list(&entry)?;
+            let identities = running::Native::default().list(&entry)?;
             if identities.iter().any(|identity| identity.pid == child.id()) {
                 break identities;
             }
@@ -138,7 +138,7 @@ fn run_and_close(
             "native fixture executed the selected release"
         );
         running::close(
-            &running::Native,
+            &running::Native::default(),
             &entry,
             &identities,
             Duration::from_secs(3),
@@ -159,6 +159,7 @@ fn physical_native_fixture() -> Result<(), String> {
         data: home.join(".local/share"),
         state: home.join(".local/share/vitrallis/app-center"),
         sources: home.join(".config/vitrallis/app-center.json"),
+        documents: home.join("Documents"),
         home,
     };
     let action = std::env::var("VITRALLIS_QA_NATIVE_ACTION").map_err(|e| e.to_string())?;
@@ -171,7 +172,7 @@ fn physical_native_fixture() -> Result<(), String> {
     if action == "uninstall" {
         uninstall::uninstall(&loc, &p)?;
     } else {
-        if !running::Native
+        if !running::Native::default()
             .list(&uninstall::installed_entry(&loc.root(&p), &p)?)?
             .is_empty()
         {

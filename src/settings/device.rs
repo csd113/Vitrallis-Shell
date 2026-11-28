@@ -12,8 +12,28 @@ impl Settings {
             self.storage_view = super::StorageView::Overview;
             self.storage_start = 0;
         }
+        let previous_page = self.page;
         self.page = page;
-        self.selected = if matches!(page, Page::About | Page::TorDetails) {
+        self.selected = if page == Page::HomeTitle {
+            self.title_draft = self.home_title.as_str().to_owned();
+            self.title_keyboard = crate::text_entry::KeyboardPage::default();
+            super::home_title::SAVE
+        } else if page == Page::KeepRunning {
+            self.policy_start = 0;
+            if self.policy_apps.is_empty() { BACK } else { 0 }
+        } else if previous_page == Page::KeepRunning && page == Page::Applications {
+            1
+        } else if previous_page == Page::HomeTitle && page == Page::Device {
+            self.title_draft.clear();
+            super::HOME_TITLE_ROW
+        } else if page == Page::Home && previous_page == Page::Power {
+            super::footer::POWER_SETTINGS
+        } else if page == Page::Home {
+            super::HOME
+                .iter()
+                .position(|&option| option == previous_page)
+                .unwrap_or(0)
+        } else if matches!(page, Page::About | Page::TorDetails) {
             BACK
         } else {
             0
@@ -59,7 +79,7 @@ impl Settings {
         }
         None
     }
-    /// Device rows: screen timeout and touch calibration.
+    /// Device rows: screen timeout, touch calibration, startup splash and Home title.
     pub(super) fn device_input(&mut self, action: Action) -> Option<Request> {
         if matches!(action, Action::Back | Action::System | Action::Page(_)) {
             self.back();
@@ -69,23 +89,34 @@ impl Settings {
             Action::Move(Direction::Left | Direction::Right) if self.selected == 0 => {
                 return self.timeout(action == Action::Move(Direction::Right));
             }
+            Action::Move(Direction::Left | Direction::Right) if self.selected == 2 => {
+                self.set_startup_splash(action == Action::Move(Direction::Right));
+            }
             Action::Move(direction) => self.move_rows(direction),
-            Action::SelectAndActivate(index) if index < 2 => {
+            Action::SelectAndActivate(index) if index < super::DEVICE_ROWS => {
                 self.selected = index;
                 return self.device_input(Action::Activate);
             }
-            Action::Activate if !self.pending => match self.selected {
+            Action::Activate => match self.selected {
                 0 => return self.timeout(true),
-                1 if self.status.calibration => return Some(Request::Calibration),
+                1 if !self.pending && self.status.calibration => return Some(Request::Calibration),
+                2 => self.set_startup_splash(!self.startup_splash.0),
+                super::HOME_TITLE_ROW => self.page(Page::HomeTitle),
                 _ => self.message = "Control unavailable on this device".into(),
             },
-            Action::Activate
-            | Action::SelectAndActivate(_)
-            | Action::Page(_)
-            | Action::Back
-            | Action::System => {}
+            Action::SelectAndActivate(_) | Action::Page(_) | Action::Back | Action::System => {}
         }
         None
+    }
+    fn set_startup_splash(&mut self, enabled: bool) {
+        let splash = crate::preferences::StartupSplash(enabled);
+        match splash.save() {
+            Ok(()) => {
+                self.startup_splash = splash;
+                self.message = "Saved. Applies next time Vitrallis starts.".into();
+            }
+            Err(error) => self.message = format!("Could not save startup splash: {error}"),
+        }
     }
     pub(super) fn timeout(&self, up: bool) -> Option<Request> {
         if self.pending {
@@ -177,6 +208,20 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn boot_splash_is_a_keyboard_reachable_device_row() {
+        let mut settings = Settings::default();
+        settings.show();
+        settings.page(Page::Device);
+        assert!(settings.startup_splash.0);
+        for index in [1, 2, super::super::HOME_TITLE_ROW, BACK] {
+            assert_eq!(settings.input(Action::Move(Direction::Down)), None);
+            assert_eq!(settings.selected, index);
+        }
+        assert_eq!(settings.input(Action::Move(Direction::Up)), None);
+        assert_eq!(settings.selected, super::super::HOME_TITLE_ROW);
+    }
+
     #[test]
     fn timeout_and_timezone_work_with_keypad_and_return_to_their_parent() {
         let mut settings = Settings::default();

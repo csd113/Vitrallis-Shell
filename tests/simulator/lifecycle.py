@@ -48,7 +48,7 @@ def passed(name):
 
 
 class Shell:
-    def __init__(self, home, config=None, binary='/target/debug/vitrallis'):
+    def __init__(self, home, config=None, binary='/target/debug/vitrallis', extra_args=()):
         self.home = SIM / home
         self.home.mkdir(exist_ok=True)
         self.env = dict(os.environ, HOME=str(self.home),
@@ -57,11 +57,12 @@ class Shell:
                         HTTP_PROXY='', HTTPS_PROXY='', ALL_PROXY='')
         self.config = config
         self.binary = binary
+        self.extra_args = extra_args
         self.process = None
         self.start()
 
     def start(self):
-        command = [self.binary, '--size', '480x272']
+        command = [self.binary, '--size', '480x272', *self.extra_args]
         if self.config:
             command += ['--app-config', str(self.config)]
         log_path = ARTIFACTS / (self.home.name + '.log')
@@ -136,7 +137,7 @@ class Shell:
             self.click(220, 84)
 
     def root(self, slug):
-        return self.home / 'Documents/Vitrallis/Apps' / ('io.vitrallis.' + slug)
+        return self.home / 'Documents/Apps' / ('io.vitrallis.' + slug) / 'Program'
 
     def version(self, slug):
         root = self.root(slug)
@@ -212,6 +213,12 @@ def main():
         passed('Install Debug; catalog, selection and search survive with no remote recheck')
         shell.install('Carousel', 'mediacarousel', '0.1.0')
         passed('Install Carousel after Debug without manual recheck')
+        carousel_save = shell.root('mediacarousel').parent / 'Data/Documents/saved-playlist'
+        carousel_save.parent.mkdir(parents=True, exist_ok=True)
+        carousel_save.write_text('Fixture playlist')
+        debug_state = shell.root('debug').parent / 'Data/Settings/saved-preference'
+        debug_state.parent.mkdir(parents=True, exist_ok=True)
+        debug_state.write_text('Fixture preference')
         shell.launch_menu('mediacarousel', '0.1.0')
         passed('Carousel immediately appears in live Apps menu and launches canonical files')
         shell.launch_menu('debug', '0.1.0')
@@ -273,9 +280,13 @@ def main():
         assert not (shell.root('debug') / 'obsolete.py').exists()
         shell.launch_menu('debug', '0.2.0')
         shell.click(400, 56)  # Updates -> All
-        passed('Update changes installed metadata, removes obsolete files and launches new entry/version')
+        assert debug_state.read_text() == 'Fixture preference'
+        passed('Update removes obsolete files, launches new entry and preserves adjacent app data')
         shell.remove('Carousel', 'mediacarousel')
-        passed('Removal updates App Center and menu; confirmation defaults to Cancel')
+        assert carousel_save.read_text() == 'Fixture playlist'
+        shell.install('Carousel', 'mediacarousel', '0.1.0')
+        assert carousel_save.read_text() == 'Fixture playlist'
+        passed('Removal updates the menu, defaults to Cancel, and preserves saves through reinstall')
         shell.install('Plain', 'plain', '0.1.0')
         passed('Install A, install B, update A, remove B, install C sequence stays usable')
         script = shell.root('plain') / 'main.py'

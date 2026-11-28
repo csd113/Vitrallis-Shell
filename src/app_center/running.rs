@@ -14,12 +14,28 @@ pub trait Processes {
     fn list(&self, entry: &Path) -> Result<Vec<Identity>, String>;
     fn terminate(&self, entry: &Path, identity: &Identity) -> Result<(), String>;
 }
-pub struct Native;
+#[derive(Default)]
+pub struct Native {
+    #[cfg(target_os = "linux")]
+    python_only: bool,
+}
+impl Native {
+    #[cfg(target_os = "linux")]
+    pub const fn for_runtime(runtime: &super::metadata::RuntimeKind) -> Self {
+        Self {
+            python_only: matches!(runtime, super::metadata::RuntimeKind::Python),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    pub const fn for_runtime(_: &super::metadata::RuntimeKind) -> Self {
+        Self {}
+    }
+}
 impl Processes for Native {
     fn list(&self, entry: &Path) -> Result<Vec<Identity>, String> {
         #[cfg(target_os = "linux")]
         {
-            linux(entry)
+            linux(entry, self.python_only)
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -39,9 +55,9 @@ impl Processes for Native {
                 return Ok(());
             };
             let uid = std::fs::metadata("/proc/self")
-                .map_err(|error| error.to_string())?
+                .map_err(|error| format!("Read process owner at /proc/self: {error}"))?
                 .uid();
-            if process_identity_result(linux_identity(entry, identity.pid, uid))?.as_ref()
+            if inspect_linux_identity(entry, identity.pid, uid, self.python_only)?.as_ref()
                 == Some(identity)
             {
                 handle
@@ -91,24 +107,47 @@ pub(super) fn python(program: &str) -> bool {
         })
 }
 #[cfg(target_os = "linux")]
-fn linux(entry: &Path) -> Result<Vec<Identity>, String> {
+fn linux(entry: &Path, python_only: bool) -> Result<Vec<Identity>, String> {
     let uid = std::fs::metadata("/proc/self")
-        .map_err(|error| error.to_string())?
+        .map_err(|error| format!("Read process owner at /proc/self: {error}"))?
         .uid();
     let mut found = Vec::new();
-    for directory in std::fs::read_dir("/proc").map_err(|error| error.to_string())? {
-        let proc_entry = directory.map_err(|error| error.to_string())?;
+    for directory in
+        std::fs::read_dir("/proc").map_err(|error| format!("List processes at /proc: {error}"))?
+    {
+        let proc_entry =
+            directory.map_err(|error| format!("Read process entry at /proc: {error}"))?;
         let Ok(pid) = proc_entry.file_name().to_string_lossy().parse::<u32>() else {
             continue;
         };
-        if let Some(identity) = process_identity_result(linux_identity(entry, pid, uid))? {
+        if let Some(identity) = inspect_linux_identity(entry, pid, uid, python_only)? {
             found.push(identity);
         }
     }
     Ok(found)
 }
 #[cfg(target_os = "linux")]
-fn linux_identity(entry: &Path, pid: u32, uid: u32) -> std::io::Result<Option<Identity>> {
+fn inspect_linux_identity(
+    entry: &Path,
+    pid: u32,
+    uid: u32,
+    python_only: bool,
+) -> Result<Option<Identity>, String> {
+    process_identity_result(linux_identity(entry, pid, uid, python_only)).map_err(|error| {
+        format!(
+            "Inspect running app {} at /proc/{pid}: {error}",
+            entry.display()
+        )
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn linux_identity(
+    entry: &Path,
+    pid: u32,
+    uid: u32,
+    python_only: bool,
+) -> std::io::Result<Option<Identity>> {
     let path = std::path::PathBuf::from("/proc").join(pid.to_string());
     if std::fs::metadata(&path)?.uid() != uid {
         return Ok(None);
@@ -116,33 +155,32 @@ fn linux_identity(entry: &Path, pid: u32, uid: u32) -> std::io::Result<Option<Id
     let initial_start = linux_start(&path)?;
     let bytes = proc_read(&path.join("cmdline"), 64 * 1024)?;
     let args = bytes.split(|byte| *byte == 0).collect::<Vec<_>>();
-    let executable = std::fs::read_link(path.join("exe"))?;
-    let native = executable == entry;
-    if !native {
-        let Some((program, remaining)) = args.split_first() else {
-            return Ok(None);
-        };
-        if !std::str::from_utf8(program).is_ok_and(python) {
-            return Ok(None);
+    // For a verified Python manifest, a different invocation cannot be the
+    // installed script. Reading exe for every unrelated process can return
+    // EACCES even for the same owner (e.g. a non-dumpable process).
+    if python_only && !python_target(entry, &args)? {
+        return Ok(None);
+    }
+    let executable = std::fs::read_link(path.join("exe")).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::PermissionDenied {
+            std::io::Error::new(
+                error.kind(),
+                format!(
+                    "Read executable link {}: {error}",
+                    path.join("exe").display()
+                ),
+            )
+        } else {
+            error
         }
-        let texts = remaining
-            .iter()
-            .map(|argument| std::str::from_utf8(argument))
-            .collect::<Result<Vec<_>, _>>();
-        let script = texts
-            .as_ref()
-            .ok()
-            .and_then(|arguments| script_argument(arguments))
-            .map(str::as_bytes);
-        let target = entry.as_os_str().as_encoded_bytes();
-        if script.is_none() && remaining.contains(&target) {
-            return Err(std::io::Error::other(
-                "Unrecognized Python options for this app; close it manually",
-            ));
-        }
-        if script != Some(target) {
-            return Ok(None);
-        }
+    })?;
+    if python_only && !executable.to_str().is_some_and(python) {
+        return Err(std::io::Error::other(
+            "Cannot verify Python interpreter identity; close the app manually",
+        ));
+    }
+    if !python_only && executable != entry && !python_target(entry, &args)? {
+        return Ok(None);
     }
     if initial_start != linux_start(&path)? {
         return Err(std::io::Error::other(
@@ -154,6 +192,32 @@ fn linux_identity(entry: &Path, pid: u32, uid: u32) -> std::io::Result<Option<Id
         start: initial_start,
     }))
 }
+#[cfg(target_os = "linux")]
+fn python_target(entry: &Path, args: &[&[u8]]) -> std::io::Result<bool> {
+    let Some((program, remaining)) = args.split_first() else {
+        return Ok(false);
+    };
+    if !std::str::from_utf8(program).is_ok_and(python) {
+        return Ok(false);
+    }
+    let texts = remaining
+        .iter()
+        .map(|argument| std::str::from_utf8(argument))
+        .collect::<Result<Vec<_>, _>>();
+    let script = texts
+        .as_ref()
+        .ok()
+        .and_then(|arguments| script_argument(arguments))
+        .map(str::as_bytes);
+    let target = entry.as_os_str().as_encoded_bytes();
+    if script.is_none() && remaining.contains(&target) {
+        return Err(std::io::Error::other(
+            "Unrecognized Python options for this app; close it manually",
+        ));
+    }
+    Ok(script == Some(target))
+}
+
 #[cfg(target_os = "linux")]
 fn linux_start(path: &Path) -> std::io::Result<String> {
     let bytes = proc_read(&path.join("stat"), 16 * 1024)?;
@@ -238,19 +302,22 @@ fn portable(entry: &Path) -> Result<Vec<Identity>, String> {
         if !python(&program) {
             continue;
         }
-        // Unlike splitting command= blindly, comm= also recognizes framework
-        // interpreter paths containing spaces. Ambiguous script paths fail closed.
-        if script.chars().any(char::is_whitespace) {
-            return Err(
-                "Cannot verify Python script arguments containing whitespace on this host".into(),
-            );
-        }
         let pid = pid_field
             .parse::<u32>()
             .map_err(|error| format!("Invalid PID: {error}"))?;
         let Some(command) = crate::platform::command::process_arguments(pid)? else {
             continue;
         };
+        // ps returns flattened arguments, not trusted boundaries. A process
+        // which could contain a whitespace-delimited target is ambiguous, but
+        // do not reject an unrelated interpreter just because the app lives
+        // under a localized Documents directory.
+        if script.chars().any(char::is_whitespace) {
+            if command.contains(script) {
+                return Err("Cannot verify this Python script's whitespace in process arguments; close the app manually".into());
+            }
+            continue;
+        }
         let Some(arguments) = command.trim().strip_prefix(&program) else {
             if command.contains(script) {
                 return Err(

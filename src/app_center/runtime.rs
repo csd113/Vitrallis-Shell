@@ -327,12 +327,10 @@ pub fn launcher(runtime: &Runtime, entry: &Path) -> Result<Vec<u8>, String> {
 }
 
 /// Give desktop shortcuts and Shell launches the same persistent storage contract.
-pub fn environment(bytes: &[u8], home: &Path, id: &str) -> Result<Vec<u8>, String> {
+pub fn environment(bytes: &[u8], payload: &Path, data: &Path, id: &str) -> Result<Vec<u8>, String> {
     use std::fmt::Write;
     super::metadata::identity(id)?;
-    let payload = vitrallis_native::paths::app_dir(home, id).map_err(|e| e.to_string())?;
-    let data = vitrallis_native::paths::app_data(home, id).map_err(|e| e.to_string())?;
-    let documents = vitrallis_native::paths::documents(home, id).map_err(|e| e.to_string())?;
+    let documents = data.join("Documents");
     let script = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
     let body = script
         .strip_prefix("#!/bin/sh\n")
@@ -340,8 +338,8 @@ pub fn environment(bytes: &[u8], home: &Path, id: &str) -> Result<Vec<u8>, Strin
     let mut output = String::from("#!/bin/sh\numask 077\n");
     for (key, value) in [
         ("VITRALLIS_APP_ID", Path::new(id)),
-        ("VITRALLIS_APP_DIR", payload.as_path()),
-        ("VITRALLIS_APP_DATA_DIR", data.as_path()),
+        ("VITRALLIS_APP_DIR", payload),
+        ("VITRALLIS_APP_DATA_DIR", data),
         ("VITRALLIS_DOCUMENTS_DIR", documents.as_path()),
     ] {
         let path_text = value.to_str().ok_or("App path must be UTF-8")?;
@@ -646,7 +644,7 @@ mod completion_tests {
         let id = "io.test.environment";
         let data = vitrallis_native::paths::app_data(&home, id).map_err(|e| e.to_string())?;
         super::super::storage::private_directory(&data, &home)?;
-        let bytes = environment(b"#!/bin/sh\nprintf '%s\\n' \"$VITRALLIS_APP_ID\" \"$VITRALLIS_APP_DATA_DIR\" \"$PWD\"\n", &home, id)?;
+        let bytes = environment(b"#!/bin/sh\nprintf '%s\\n' \"$VITRALLIS_APP_ID\" \"$VITRALLIS_APP_DATA_DIR\" \"$PWD\"\n", &vitrallis_native::paths::app_dir(&home, id).map_err(|error| error.to_string())?, &data, id)?;
         let script = home.join("launch");
         std::fs::write(&script, bytes).map_err(|e| e.to_string())?;
         let output = std::process::Command::new("/bin/sh")

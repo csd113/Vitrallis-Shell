@@ -1,5 +1,31 @@
 # Release validation and assets
 
+## 1.0.5 — release candidate
+
+- Files can cancel copies and move regular files across filesystems without
+  removing the source until the copied data has been verified.
+- Settings adds Boot splash, Home title, a **Keep apps running** checklist,
+  hardware details and measured storage breakdowns.
+- Battery Saver limits supported hardware controls and asks running apps
+  to close gracefully. A leaf, bolt and plug distinguish Saver, charging
+  and external power.
+- App Center reports the operation and path for permission failures.
+  New installs separate the program and durable data in
+  `Documents/Apps/<stable-id>/`. Existing managed apps keep their working
+  paths, and safe reinstall can adopt verified legacy data.
+- Repeated Settings interactions present fewer frames. The workspace
+  uses the pinned Rust 1.100.1 toolchain.
+
+Host and Linux simulator checks cover these changes. No new physical
+PocketCHIP certification has been performed. The new app data is retained
+when restoring an older shell, but packages under the new program root
+are visible only in shells that support it.
+
+**Publication is pending updater compatibility.** The published 1.0.4
+updater requires Arti 2.7.0 exactly, while this candidate builds Arti 2.8.0.
+The bundled dependency advisories and compatibility must be addressed before
+publishing this candidate as stable.
+
 ## 1.0.4 — reliability hardening release
 
 Authorized as a full release on 2026-10-05. This release hardens the existing shell and native

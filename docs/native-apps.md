@@ -124,8 +124,15 @@ type, size, modified time and permission bits without recursive directory scans.
 
 New folders require one valid name. Rename and Move never replace an existing
 path, even a dangling link, and reject moving a directory into itself. **Move is
-an atomic operation within one filesystem**; cross-filesystem moves report a
-clear error with Copy/verify/Delete guidance. Delete is permanent, requires
+an atomic operation within one filesystem**. Across drives, Move copies regular
+files into temporary storage on the destination, verifies their bytes, and then
+publishes without overwriting before removing the original. If the original
+cannot be removed, the verified copy remains and Files reports what happened.
+If a name collision prevents recovery, the error identifies the retained original
+at its recovery path. Files never recursively deletes that original or retries
+with an overwriting rename.
+For cross-drive folders, use Copy, verify the result, and delete separately.
+Delete is permanent, requires
 confirmation for the exact selected path, and only removes files, links or empty
 folders. Nonempty directories must be emptied explicitly. These limits avoid
 partially deleted trees and uncertain copy-then-delete move results.
@@ -134,8 +141,10 @@ Copy streams regular files through a 64 KiB buffer. Explicit directory copying
 is limited to 64 levels and 100,000 entries, rejects links/devices and stages the
 whole destination before exclusive publication. Destination collisions, changing
 sources and I/O failures leave the destination unpublished. Progress updates
-are coalesced at most ten times per second on one temporary worker. Copy must
-finish before Files closes; cancellation is not offered. No operation constructs
+are coalesced at most ten times per second on one temporary worker. Use the
+Cancel button or Escape to stop Copy or a cross-drive file Move before
+publication; the original is left intact and temporary output is removed.
+Cancellation can wait for an active filesystem read or write to return. No operation constructs
 a shell command. Privileged or hostile same-account filesystem mutation is not
 an isolation boundary; filesystem errors remain visible and recoverable.
 

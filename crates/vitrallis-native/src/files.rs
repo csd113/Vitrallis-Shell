@@ -5,6 +5,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Component, Path, PathBuf},
+    sync::atomic::{AtomicU8, Ordering},
 };
 
 pub const COPY_BUFFER: usize = 64 * 1024;
@@ -178,6 +179,49 @@ impl Drop for Temporary {
     }
 }
 
+/// Cooperative cancellation with one atomic boundary before publication.
+#[derive(Debug, Default)]
+pub struct TransferControl(AtomicU8);
+impl TransferControl {
+    /// Returns whether cancellation won the race against publication.
+    pub fn cancel(&self) -> bool {
+        self.0
+            .compare_exchange(0, 1, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+    }
+
+    #[must_use]
+    pub fn cancelling(&self) -> bool {
+        self.0.load(Ordering::Relaxed) == 1
+    }
+
+    #[must_use]
+    pub fn committing(&self) -> bool {
+        self.0.load(Ordering::Relaxed) == 2
+    }
+
+    fn check(&self) -> io::Result<()> {
+        if self.cancelling() {
+            Err(cancelled())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn commit(&self) -> io::Result<()> {
+        self.0
+            .compare_exchange(0, 2, Ordering::Relaxed, Ordering::Relaxed)
+            .map(|_| ())
+            .map_err(|_state| cancelled())
+    }
+}
+fn cancelled() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Interrupted,
+        "Transfer cancelled before publication",
+    )
+}
+
 /// Copy a regular file by streaming into an adjacent temporary, then publish exclusively.
 /// Directory copy is explicit, bounded in depth/count, and rolls its private staging tree back.
 /// # Errors
@@ -187,13 +231,326 @@ pub fn copy_entry(
     destination: &Path,
     progress: &mut impl FnMut(u64),
 ) -> io::Result<()> {
+    copy_entry_controlled(source, destination, &TransferControl::default(), progress)
+}
+
+/// Copy to a new path, with a cancellation boundary before publication.
+/// # Errors
+/// Reports cancellation or the same path, input and I/O failures as [`copy_entry`].
+pub fn copy_entry_controlled(
+    source: &Path,
+    destination: &Path,
+    control: &TransferControl,
+    progress: &mut impl FnMut(u64),
+) -> io::Result<()> {
+    copy_to(source, destination, control, true, progress)
+}
+
+/// The same-filesystem rename finished, or the original file can be copied
+/// and verified on the destination filesystem by a background worker.
+#[derive(Debug)]
+pub struct CrossFileMove {
+    source: PathBuf,
+    destination: PathBuf,
+    original: fs::Metadata,
+    target_directory: DirectoryIdentity,
+}
+
+/// First try an exclusive rename. Offer the slower fallback only for an
+/// actual cross-device error and only for regular files.
+/// # Errors
+/// Reports collisions, unsafe paths, unsupported entries and rename errors.
+pub fn begin_move(source: &Path, destination: &Path) -> io::Result<Option<CrossFileMove>> {
+    let (source_path, destination_path) = operation_paths(source, destination)?;
+    let original = fs::symlink_metadata(&source_path)?;
+    let target_directory = directory_snapshot(&destination_path)?;
+    match rename_new(&source_path, &destination_path) {
+        Ok(()) => Ok(None),
+        Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
+            validate_cross_source(&original)?;
+            Ok(Some(CrossFileMove {
+                source: source_path,
+                destination: destination_path,
+                original,
+                target_directory,
+            }))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn validate_cross_source(original: &fs::Metadata) -> io::Result<()> {
+    if !original.is_file() {
+        return Err(io::Error::other(
+            "Cross-drive Move supports regular files only. To move a folder, copy and verify it first.",
+        ));
+    }
+    Ok(())
+}
+
+impl CrossFileMove {
+    /// Copy, verify and publish before taking the original out of its directory.
+    /// # Errors
+    /// Reports cancellation, source changes, collisions, I/O or source cleanup errors.
+    pub fn finish(
+        self,
+        control: &TransferControl,
+        progress: &mut impl FnMut(u64),
+    ) -> io::Result<()> {
+        finish_cross_move(
+            &self.source,
+            &self.destination,
+            &self.original,
+            &self.target_directory,
+            control,
+            progress,
+        )
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct DirectoryIdentity {
+    #[cfg(unix)]
+    device: u64,
+    #[cfg(unix)]
+    inode: u64,
+    #[cfg(not(unix))]
+    created: Option<std::time::SystemTime>,
+}
+
+impl DirectoryIdentity {
+    fn read(metadata: &fs::Metadata) -> io::Result<Self> {
+        if !metadata.is_dir() {
+            return Err(io::Error::other(
+                "Destination folder is no longer a directory",
+            ));
+        }
+        Ok(Self {
+            #[cfg(unix)]
+            device: metadata.dev(),
+            #[cfg(unix)]
+            inode: metadata.ino(),
+            #[cfg(not(unix))]
+            created: metadata.created().ok(),
+        })
+    }
+}
+
+pub(super) fn directory_snapshot(destination: &Path) -> io::Result<DirectoryIdentity> {
+    let path = destination
+        .parent()
+        .ok_or_else(|| io::Error::other("Missing destination folder"))?;
+    DirectoryIdentity::read(&fs::symlink_metadata(path)?)
+}
+
+pub(super) fn finish_cross_move(
+    source_path: &Path,
+    destination_path: &Path,
+    original: &fs::Metadata,
+    target_directory: &DirectoryIdentity,
+    control: &TransferControl,
+    progress: &mut impl FnMut(u64),
+) -> io::Result<()> {
+    let check_target = || {
+        if *target_directory == directory_snapshot(destination_path)? {
+            Ok(())
+        } else {
+            Err(io::Error::other("Destination filesystem or folder changed"))
+        }
+    };
+    control.check()?;
+    check_target()?;
+    if !same_snapshot(original, &fs::symlink_metadata(source_path)?) {
+        return Err(io::Error::other(
+            "Original changed before the cross-drive copy started",
+        ));
+    }
+    absent(destination_path)?;
+    let parent = destination_path
+        .parent()
+        .ok_or_else(|| io::Error::other("Missing destination folder"))?;
+    // A private directory owns the staged file until an exclusive final rename.
+    let stage = temporary_name(parent);
+    private_directory(&stage)?;
+    let result = (|| {
+        let staged_file = stage.join("payload");
+        copy_to(source_path, &staged_file, control, false, progress)?;
+        let verified = verify_move_contents(source_path, &staged_file, original, control)?;
+        check_target()?;
+        control.commit()?;
+        rename_new(&staged_file, destination_path)?;
+        let remove_source = || -> io::Result<()> {
+            // Do not touch the original unless the destination entry was synced.
+            let directory = File::open(parent)?;
+            if *target_directory != DirectoryIdentity::read(&directory.metadata()?)? {
+                return Err(io::Error::other("Destination filesystem or folder changed"));
+            }
+            directory.sync_all()?;
+            check_target()?;
+            remove_verified_original(source_path, destination_path, original, &verified, control)
+        };
+        remove_source().map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!(
+                    "Verified copy published at {}. Source cleanup reported: {error}",
+                    destination_path.display()
+                ),
+            )
+        })
+    })();
+    // If the volume was replaced, its mount path no longer refers to our scratch.
+    let staging_result = check_target().and_then(|()| remove_staged_tree(&stage));
+    match (result, staging_result) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(error), Ok(())) => Err(error),
+        (Ok(()), Err(cleanup)) => Err(io::Error::other(format!(
+            "Move completed; staging cleanup failed: {cleanup}"
+        ))),
+        (Err(error), Err(cleanup)) => Err(io::Error::new(
+            error.kind(),
+            format!("{error}; staging cleanup failed: {cleanup}"),
+        )),
+    }
+}
+
+fn private_directory(path: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    let _private_builder = builder.mode(0o700);
+    builder.create(path)
+}
+
+/// Claim the directory entry with an exclusive rename instead of doing a
+/// stat-then-unlink on its public name. A replacement arriving during the
+/// rename is moved back, never deleted. A conflicting replacement leaves the
+/// claimed entry at an explicit recovery path.
+fn remove_verified_original(
+    source: &Path,
+    destination: &Path,
+    original: &fs::Metadata,
+    verified: &fs::Metadata,
+    control: &TransferControl,
+) -> io::Result<()> {
+    if !same_snapshot(original, &fs::symlink_metadata(source)?) {
+        return Err(io::Error::other("Original changed after verification"));
+    }
+    let parent = source
+        .parent()
+        .ok_or_else(|| io::Error::other("Missing source directory"))?;
+    let recovery = temporary_name(parent);
+    private_directory(&recovery)?;
+    let claimed = recovery.join("original");
+    let result = rename_new(source, &claimed).and_then(|()| {
+        let cleanup = || -> io::Result<()> {
+            let now = fs::symlink_metadata(&claimed)?;
+            let copy = verify_move_contents(&claimed, destination, &now, control)?;
+            if !same_after_rename(original, &now) || !same_after_rename(verified, &copy) {
+                return Err(io::Error::other("Original or destination changed after verification"));
+            }
+            fs::remove_file(&claimed)
+        };
+        cleanup().map_err(|error| {
+            if let Err(restore) = rename_new(&claimed, source) {
+                return io::Error::new(error.kind(), format!(
+                    "{error}. Could not restore the original name: {restore}. Recover the retained entry at {}.",
+                    claimed.display()
+                ));
+            }
+            error
+        })
+    });
+    match (result, fs::remove_dir(&recovery)) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Ok(()), Err(cleanup)) => Err(io::Error::other(format!(
+            "Original removed but could not remove empty staging directory: {cleanup}"
+        ))),
+        // On restoration failure, retain the directory and everything in it.
+        (Err(error), _) => Err(error),
+    }
+}
+
+fn same_after_rename(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        // Rename can legitimately update ctime; recheck the bytes separately.
+        b.is_file()
+            && a.dev() == b.dev()
+            && a.ino() == b.ino()
+            && a.len() == b.len()
+            && a.mtime() == b.mtime()
+            && a.mtime_nsec() == b.mtime_nsec()
+            && a.mode() == b.mode()
+    }
+    #[cfg(not(unix))]
+    {
+        b.is_file() && same_snapshot(a, b)
+    }
+}
+
+fn verify_move_contents(
+    source: &Path,
+    staged: &Path,
+    original: &fs::Metadata,
+    control: &TransferControl,
+) -> io::Result<fs::Metadata> {
+    let mut input = open_regular(source)?;
+    let mut output = open_regular(staged)?;
+    let staged_before = output.metadata()?;
+    if !same_snapshot(original, &input.metadata()?) || original.len() != staged_before.len() {
+        return Err(io::Error::other(
+            "Source or copied file changed before verification",
+        ));
+    }
+    let mut remaining = original.len();
+    let mut source_chunk = vec![0; COPY_BUFFER];
+    let mut destination_chunk = vec![0; COPY_BUFFER];
+    while remaining > 0 {
+        control.check()?;
+        let len =
+            usize::try_from(remaining.min(u64::try_from(COPY_BUFFER).map_err(io::Error::other)?))
+                .map_err(io::Error::other)?;
+        let left = source_chunk
+            .get_mut(..len)
+            .ok_or_else(|| io::Error::other("Invalid verification buffer"))?;
+        let right = destination_chunk
+            .get_mut(..len)
+            .ok_or_else(|| io::Error::other("Invalid verification buffer"))?;
+        input.read_exact(left)?;
+        output.read_exact(right)?;
+        if left != right {
+            return Err(io::Error::other("Copied bytes did not match the original"));
+        }
+        remaining = remaining.saturating_sub(u64::try_from(len).map_err(io::Error::other)?);
+    }
+    if !same_snapshot(original, &input.metadata()?)
+        || !same_snapshot(original, &fs::symlink_metadata(source)?)
+        || !same_snapshot(&staged_before, &output.metadata()?)
+        || !same_snapshot(&staged_before, &fs::symlink_metadata(staged)?)
+    {
+        return Err(io::Error::other(
+            "Source or copied file changed during verification",
+        ));
+    }
+    control.check()?;
+    Ok(staged_before)
+}
+
+fn copy_to(
+    source: &Path,
+    destination: &Path,
+    control: &TransferControl,
+    publish: bool,
+    progress: &mut impl FnMut(u64),
+) -> io::Result<()> {
+    control.check()?;
     let (source_path, destination_path) = operation_paths(source, destination)?;
     let parent = destination_path
         .parent()
         .ok_or_else(|| io::Error::other("No destination directory"))?;
     let metadata = fs::symlink_metadata(&source_path)?;
     if metadata.is_file() {
-        return copy_file(&source_path, &destination_path, progress);
+        return copy_file(&source_path, &destination_path, control, publish, progress);
     }
     if !metadata.is_dir() {
         return Err(io::Error::other(
@@ -208,12 +565,17 @@ pub fn copy_entry(
     let result = (|| {
         let mut count = 0;
         let mut bytes = 0_u64;
-        copy_tree(&source_path, &stage, 0, &mut count, &mut |n| {
+        copy_tree(&source_path, &stage, 0, &mut count, control, &mut |n| {
             // Display progress caps at u64::MAX if the tree's aggregate size
             // exceeds a byte counter; each individual copy is checked below.
             bytes = bytes.saturating_add(n);
             progress(bytes);
         })?;
+        if publish {
+            control.commit()?;
+        } else {
+            control.check()?;
+        }
         rename_new(&stage, &destination_path)
     })();
     if let Err(error) = result {
@@ -232,8 +594,10 @@ fn copy_tree(
     destination: &Path,
     depth: usize,
     count: &mut usize,
+    control: &TransferControl,
     progress: &mut impl FnMut(u64),
 ) -> io::Result<()> {
+    control.check()?;
     if depth >= 64 {
         return Err(io::Error::other("Copy exceeds 64 directory levels"));
     }
@@ -242,6 +606,7 @@ fn copy_tree(
         return Err(io::Error::other("Source directory changed during copy"));
     }
     for pending_entry in fs::read_dir(source)? {
+        control.check()?;
         *count = count
             .checked_add(1)
             .ok_or_else(|| io::Error::other("Copy entry count overflow"))?;
@@ -258,11 +623,12 @@ fn copy_tree(
                 &target,
                 depth.saturating_add(1),
                 count,
+                control,
                 progress,
             )?;
         } else if kind.is_file() {
             let mut previous = 0;
-            copy_file(&entry.path(), &target, &mut |n| {
+            copy_file(&entry.path(), &target, control, false, &mut |n| {
                 progress(n.saturating_sub(previous));
                 previous = n;
             })?;
@@ -296,7 +662,13 @@ fn remove_staged_tree(path: &Path) -> io::Result<()> {
     }
     fs::remove_dir(path)
 }
-fn copy_file(source: &Path, destination: &Path, progress: &mut impl FnMut(u64)) -> io::Result<()> {
+fn copy_file(
+    source: &Path,
+    destination: &Path,
+    control: &TransferControl,
+    publish: bool,
+    progress: &mut impl FnMut(u64),
+) -> io::Result<()> {
     let mut input = open_regular(source)?;
     let before = input.metadata()?;
     let (temporary, mut output) = Temporary::file(
@@ -308,6 +680,7 @@ fn copy_file(source: &Path, destination: &Path, progress: &mut impl FnMut(u64)) 
     let mut copied = 0_u64;
     let buffer_length = u64::try_from(buffer.len()).map_err(io::Error::other)?;
     loop {
+        control.check()?;
         // One extra byte detects growth without following an endlessly appended log.
         let remaining = before.len().saturating_add(1).saturating_sub(copied);
         let limit = usize::try_from(remaining.min(buffer_length)).map_err(io::Error::other)?;
@@ -340,7 +713,18 @@ fn copy_file(source: &Path, destination: &Path, progress: &mut impl FnMut(u64)) 
     #[cfg(unix)]
     output.set_permissions(fs::Permissions::from_mode(before.mode() & 0o777))?;
     output.sync_all()?;
+    if !same_snapshot(&output.metadata()?, &fs::symlink_metadata(&temporary.path)?) {
+        return Err(io::Error::other("Staged copy changed before publication"));
+    }
     drop(output);
+    if !same_snapshot(&before, &fs::symlink_metadata(source)?) {
+        return Err(io::Error::other("Source path changed during copy"));
+    }
+    if publish {
+        control.commit()?;
+    } else {
+        control.check()?;
+    }
     rename_new(&temporary.path, destination)
 }
 /// Delete is nonrecursive: nonempty folders must be emptied explicitly.

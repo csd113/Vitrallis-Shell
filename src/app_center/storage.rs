@@ -60,12 +60,15 @@ pub fn safe(path: &Path) -> Result<(), String> {
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(format!("Inspect {}: {e}", parent.display())),
         }
     }
     Ok(())
 }
 pub fn read(path: &Path, limit: usize) -> Result<Option<FileData>, String> {
+    read_file(path, limit).map_err(|error| format!("Read {}: {error}", path.display()))
+}
+fn read_file(path: &Path, limit: usize) -> Result<Option<FileData>, String> {
     safe(path)?;
     let mut options = OpenOptions::new();
     let _read_options = options.read(true);
@@ -107,6 +110,39 @@ pub fn read(path: &Path, limit: usize) -> Result<Option<FileData>, String> {
     let mode = 0o644;
     Ok(Some(FileData { bytes, mode }))
 }
+pub(super) fn preflight_write(path: &Path) -> Result<(), String> {
+    safe(path)?;
+    #[cfg(unix)]
+    {
+        let uid = vitrallis_native::process::effective_uid();
+        match fs::symlink_metadata(path) {
+            Ok(metadata) if metadata.uid() != uid => {
+                return Err(format!("Modify {}: not owned by this user", path.display()));
+            }
+            Ok(_) => (),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => return Err(format!("Inspect {}: {error}", path.display())),
+        }
+        for parent in path.ancestors().skip(1) {
+            match fs::symlink_metadata(parent) {
+                Ok(metadata) => {
+                    if metadata.uid() != uid || metadata.mode() & 0o300 != 0o300 {
+                        return Err(format!(
+                            "Modify {}: directory {} is not owner-writable or searchable",
+                            path.display(),
+                            parent.display()
+                        ));
+                    }
+                    return Ok(());
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                Err(error) => return Err(format!("Inspect {}: {error}", parent.display())),
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn directory(path: &Path) -> Result<(), String> {
     directory_mode(path, 0o755)
 }
@@ -155,7 +191,7 @@ fn directory_mode(path: &Path, mode: u32) -> Result<(), String> {
 pub fn sync(path: &Path) -> Result<(), String> {
     File::open(path)
         .and_then(|f| f.sync_all())
-        .map_err(|e| e.to_string())
+        .map_err(|e| format!("Sync {}: {e}", path.display()))
 }
 pub fn atomic(path: &Path, data: &FileData) -> Result<(), String> {
     let parent = path.parent().ok_or("Missing parent")?;
@@ -167,6 +203,10 @@ pub fn atomic(path: &Path, data: &FileData) -> Result<(), String> {
     atomic_with_temp(path, data, &tmp)
 }
 pub(super) fn atomic_with_temp(path: &Path, data: &FileData, tmp: &Path) -> Result<(), String> {
+    write_file(path, data, tmp)
+        .map_err(|error| format!("Write {} via {}: {error}", path.display(), tmp.display()))
+}
+fn write_file(path: &Path, data: &FileData, tmp: &Path) -> Result<(), String> {
     safe(path)?;
     safe(tmp)?;
     let parent = path.parent().ok_or("Missing parent")?;
@@ -244,12 +284,28 @@ impl Drop for Lock {
 #[derive(Debug, Clone)]
 pub struct Locations {
     pub home: PathBuf,
+    pub documents: PathBuf,
     pub data: PathBuf,
     pub state: PathBuf,
     pub sources: PathBuf,
 }
 impl Locations {
     pub fn current() -> Result<Self, String> {
+        let locations = Self::configured()?;
+        let config = locations
+            .sources
+            .parent()
+            .and_then(Path::parent)
+            .ok_or("Missing config root")?;
+        for path in [locations.home.as_path(), locations.data.as_path(), config] {
+            safe(path)?;
+        }
+        Ok(locations)
+    }
+
+    /// Derive the owned roots for the read-only inventory. Each root is
+    /// validated independently so an inaccessible config cannot mask app data.
+    pub(crate) fn configured() -> Result<Self, String> {
         let home = std::env::var_os("HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
@@ -258,23 +314,47 @@ impl Locations {
             .map_or_else(|| home.join(".local/share"), PathBuf::from);
         let config =
             std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from);
-        for p in [&home, &data, &config] {
-            safe(p)?;
-        }
+        let documents = super::layout::documents(&home, &config).unwrap_or_else(|error| {
+            eprintln!("level=warn event=documents_location_fallback message={error:?}");
+            home.join("Documents")
+        });
         Ok(Self {
             home,
+            documents,
             state: data.join("vitrallis/app-center"),
             sources: config.join("vitrallis/app-center.json"),
             data,
         })
     }
     pub fn apps(&self) -> PathBuf {
+        self.documents.join("Apps")
+    }
+    pub fn legacy_apps(&self) -> PathBuf {
         self.home.join("Documents/Vitrallis/Apps")
     }
+    pub fn legacy_data(&self, id: &str) -> Result<PathBuf, String> {
+        vitrallis_native::paths::app_data(&self.home, id).map_err(|error| error.to_string())
+    }
     pub fn app_data(&self, id: &str) -> Result<PathBuf, String> {
-        vitrallis_native::paths::app_data(&self.home, id).map_err(|e| e.to_string())
+        super::metadata::identity(id)?;
+        if super::layout::active(&self.legacy_apps().join(id)) {
+            self.legacy_data(id)
+        } else {
+            Ok(self.apps().join(id).join("Data"))
+        }
+    }
+    pub fn new_root(&self, id: &str) -> PathBuf {
+        self.apps().join(id).join("Program")
+    }
+    pub fn root_id(&self, id: &str) -> PathBuf {
+        let legacy = self.legacy_apps().join(id);
+        if super::layout::active(&legacy) {
+            legacy
+        } else {
+            self.new_root(id)
+        }
     }
     pub fn root(&self, p: &super::metadata::Package) -> PathBuf {
-        self.apps().join(&p.id)
+        self.root_id(&p.id)
     }
 }

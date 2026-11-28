@@ -10,7 +10,7 @@ on the inspected Debian 13 image.
 
 | Capability | Current adapter and limits |
 | --- | --- |
-| Battery and external power | Prefer the kernel `axp20x-battery`, `axp20x-usb` and `axp20x-ac` power-supply sysfs interfaces. If the kernel battery driver is present, malformed data never triggers forced I²C access. |
+| Battery and external power | Prefer the kernel `axp20x-battery`, `axp20x-usb` and `axp20x-ac` power-supply sysfs interfaces. The worker can use an unambiguous kernel battery and typed AC or USB supplies if names differ. A kernel power supply prevents forced I²C fallback. The AXP209 driver's signed `current_now` can establish direction if the driver's status is missing or unknown. Plugged in and charging are separate. |
 | Optional battery backend | Without that kernel driver, an already installed `i2cget` can read the AXP209 gauge/status registers. This is a supported OS integration option, not an older Vitrallis implementation. It installs no package or permissions. |
 | Brightness | Bounded backlight sysfs I/O. Requires the inspected native range of ten lit levels; unsupported ranges disable the control. No missing node is created. |
 | Audio | Existing `amixer` Power Amplifier control; validated percentages and actual readback. Missing, malformed or inconsistent channels are unavailable. |

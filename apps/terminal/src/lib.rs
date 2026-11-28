@@ -20,7 +20,7 @@ pub fn run() -> Result<(), String> {
     let display = vitrallis_native::ui::Session::new("Terminal", &options)?;
     let creator = display.canvas.texture_creator();
     let mut ui = Ui::new(display, &creator)?;
-    let _inbox = ui.inbox("terminal")?;
+    let inbox = ui.inbox("terminal")?;
     let (rows, cols) = model::geometry(ui.width, ui.height, ui.scale);
     let mut terminal = Terminal::new(rows, cols);
     if options.smoke || options.screenshot.is_some() {
@@ -59,8 +59,13 @@ pub fn run() -> Result<(), String> {
         let Some(changed) = session.drain(&mut ui)? else {
             return Ok(());
         };
-        let input_changed = !matches!(input, Input::Ignore | Input::Wake);
-        if session.input(&mut ui, input)? {
+        let requested = inbox
+            .as_ref()
+            .is_some_and(vitrallis_native::ipc::Inbox::take_close_confirmation)
+            && ui.idle_for_auto_close(&input);
+        let action = if requested { Input::Close } else { input };
+        let input_changed = !matches!(action, Input::Ignore | Input::Wake);
+        if session.input(&mut ui, action)? {
             return Ok(());
         }
         if changed || input_changed {

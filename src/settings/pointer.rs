@@ -3,12 +3,12 @@ use crate::{input::Action, layout::Layout, platform::system::Percent};
 use sdl2::{event::Event, mouse::MouseButton};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ContactId {
+pub enum ContactId {
     Mouse(u32),
     Finger(i64, i64),
 }
-#[derive(Clone, Copy)]
-enum Phase {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
     Down,
     Move,
     Up,
@@ -17,7 +17,7 @@ enum Phase {
     clippy::wildcard_enum_match_arm,
     reason = "This SDL handler consumes selected keyboard, pointer or window events; unrelated controller, audio, drop and platform events intentionally have no action"
 )]
-fn contact(event: &Event, layout: &Layout) -> Option<(ContactId, Phase, f64, f64)> {
+pub fn contact(event: &Event, layout: &Layout) -> Option<(ContactId, Phase, f64, f64)> {
     let (id, phase, x, y) = match *event {
         Event::MouseButtonDown {
             which,
@@ -117,11 +117,15 @@ impl Settings {
             Page::Timezones | Page::About => 5,
             Page::Wireless => i32::try_from(super::wireless::WIRELESS_ROWS).unwrap_or(4),
             Page::Applications => i32::try_from(super::preferences::APP_ROWS).unwrap_or(3),
-            Page::DateTime | Page::Device => 2,
+            Page::DateTime => 2,
+            Page::Device => i32::try_from(super::DEVICE_ROWS).unwrap_or(4_i32),
             Page::Home
+            | Page::Power
             | Page::Display
             | Page::Tor
             | Page::TorDetails
+            | Page::HomeTitle
+            | Page::KeepRunning
             | Page::Storage
             | Page::Updates => 4,
         }
@@ -139,7 +143,7 @@ impl Settings {
         }
         match self.page {
             Page::Home => home,
-            Page::About | Page::TorDetails => &[],
+            Page::About | Page::TorDetails | Page::HomeTitle => &[],
             Page::Tor => tor,
             Page::Storage => match self.storage_view {
                 super::StorageView::Overview => storage,
@@ -147,36 +151,101 @@ impl Settings {
                 super::StorageView::App(_) | super::StorageView::Categories => &[],
             },
             Page::Updates => &geometry.confirmation,
+            Page::Power => rows.get(..1).unwrap_or(&[]),
             Page::Display => &geometry.controls[..2],
             Page::Timezones => rows.get(..self.visible_zones()).unwrap_or(&[]),
+            Page::KeepRunning => rows.get(..self.visible_policy_rows()).unwrap_or(&[]),
             Page::DateTime | Page::Wireless | Page::Applications | Page::Device => rows,
+        }
+    }
+    fn title_event(&mut self, event: &Event, layout: &Layout) {
+        if self.title_text_event(event) {
+            return;
+        }
+        if let Some(action) = crate::input::action(event, layout, 0)
+            && matches!(
+                event,
+                Event::KeyDown {
+                    keycode: _,
+                    keymod: _,
+                    timestamp: _,
+                    window_id: _,
+                    repeat: _,
+                    scancode: _
+                }
+            )
+        {
+            self.clear_pointer();
+            self.title_input(action);
+            return;
+        }
+        let Some((id, phase, x, y)) = contact(event, layout) else {
+            return;
+        };
+        let hit = self
+            .title_targets(layout)
+            .find_map(|(index, _, bounds)| bounds.contains(x, y).then_some((id, index)));
+        match phase {
+            Phase::Down => self.contact = if self.contact.is_none() { hit } else { None },
+            Phase::Up => {
+                if let Some((_, index)) = self.contact.take().filter(|old| Some(*old) == hit) {
+                    self.title_input(Action::SelectAndActivate(index));
+                }
+            }
+            Phase::Move => {}
         }
     }
     pub fn event(&mut self, event: &Event, layout: &Layout) -> Option<Request> {
         if !self.open {
             return None;
         }
+        if self.editing() {
+            self.title_event(event, layout);
+            return None;
+        }
         if let Event::KeyDown {
+            keycode,
+            repeat,
             timestamp: _,
             window_id: _,
-            keycode: _,
-            scancode: _,
             keymod: _,
-            repeat: _,
+            scancode: _,
         } = event
         {
             self.clear_pointer();
-            return crate::input::action(event, layout, 0).and_then(|action| self.input(action));
+            let command = if matches!(self.page, Page::KeepRunning | Page::Power)
+                && *keycode == Some(sdl2::keyboard::Keycode::Space)
+                && !repeat
+            {
+                Some(Action::Activate)
+            } else {
+                crate::input::action(event, layout, 0)
+            };
+            return command.and_then(|action| self.input(action));
         }
+        self.pointer_event(event, layout)
+    }
+
+    fn pointer_event(&mut self, event: &Event, layout: &Layout) -> Option<Request> {
         let (id, phase, x, y) = contact(event, layout)?;
         let geometry = PanelLayout::new(layout);
-        let rows = PanelLayout::rows(layout, self.row_count());
+        let rows = if self.page == Page::KeepRunning {
+            PanelLayout::checklist(layout)
+        } else {
+            PanelLayout::rows(layout, self.row_count())
+        };
         let storage_actions = PanelLayout::storage_actions(layout);
         let tor_controls = PanelLayout::tor_controls(layout);
         let home = PanelLayout::home(layout);
         let targets =
             self.pointer_targets(&geometry, &rows, &storage_actions, &tor_controls, &home);
         let hit = targets.iter().position(|r| r.contains(x, y)).or_else(|| {
+            if self.page == Page::Home && self.confirmation.is_none() {
+                return PanelLayout::home_footer(layout)
+                    .into_iter()
+                    .zip(Self::home_footer_controls())
+                    .find_map(|(bounds, (index, _))| bounds.contains(x, y).then_some(index));
+            }
             PanelLayout::footer(layout)
                 .into_iter()
                 .zip(self.footer_controls())

@@ -6,9 +6,9 @@ hardcoded PocketCHIP username.
 
 | Content | Location | Owner and lifecycle |
 | --- | --- | --- |
-| App payload, generated Python environment and installation receipt | `$HOME/Documents/Vitrallis/Apps/<id>/` | Desktop user; verified App Center transactions replace or remove owned files; custom `.venv` and unmanaged files remain |
-| Persistent settings, saves, media and app state | `$HOME/Documents/Vitrallis/AppData/<id>/` | Desktop user; new directories 0700; retained by repair, update and ordinary uninstall |
-| Default user documents | `AppData/<id>/Documents/` | Desktop user; native Notepad creates private directories after path validation |
+| App payload, generated Python environment and installation receipt | `<Documents>/Apps/<id>/Program/` | Desktop user; verified App Center transactions replace or remove owned files; custom `.venv` and unmanaged files remain |
+| Persistent settings, saves, media and app state | `<Documents>/Apps/<id>/Data/` | Desktop user; new directories 0700; retained by repair, update and ordinary uninstall |
+| Default user documents | `<Documents>/Apps/<id>/Data/Documents/` for App Center apps | Desktop user; native Notepad creates private directories after path validation |
 | Disposable app cache | `${XDG_CACHE_HOME:-$HOME/.cache}/<id>/` | Desktop user; app-specific capacity and cleanup policy |
 | App Center catalog/presentation cache, launchers, locks, transaction backups | `${XDG_DATA_HOME:-$HOME/.local/share}/vitrallis/app-center/` | Desktop user; bounded reads and receipt-scoped writes |
 | Catalog source configuration | `${XDG_CONFIG_HOME:-$HOME/.config}/vitrallis/app-center.json` | Desktop user; managed atomically |
@@ -21,7 +21,7 @@ hardcoded PocketCHIP username.
 | Privileged platform integration | Root-owned helpers/service policy in `/usr/local`, `/etc` and `/var/lib/vitrallis-pocketchip` | Root only for explicit platform provisioning; see [PocketCHIP setup](devices/pocketchip.md) |
 
 Managed launchers export `VITRALLIS_APP_ID`, `VITRALLIS_APP_DIR`,
-`VITRALLIS_APP_DATA_DIR` and `VITRALLIS_DOCUMENTS_DIR`. They start with AppData
+`VITRALLIS_APP_DATA_DIR` and `VITRALLIS_DOCUMENTS_DIR`. They start with the app data directory
 as their working directory and a private umask. Assets must be found relative
 to the entry's own location or APP_DIR. Bundled utilities receive identity and
 persistent data/document locations; their binaries belong to the Shell generation.
@@ -31,16 +31,19 @@ are rejected before package mutation. Existing user files are preserved instead
 of silently changing their owner or permissions. Permission declarations describe
 requirements; managed apps run as the desktop user and are not a filesystem sandbox.
 
-The current pre-release contract replaces the previous scattered storage layout.
-The release audit preserved the test device's previous state separately before
-clean installation. Saved data from an older build must be reviewed and moved
-while the app is closed; do not make aliases into package payloads or copy an
-old managed receipt or launcher into the new contract.
+New App Center installs resolve the operating system's Documents folder and use
+a claimed stable-ID directory. Bundled utilities keep their existing
+`$HOME/Documents/Vitrallis/AppData/<id>` contract. Legacy App Center packages
+continue working and updating in their original location. Uninstall/reinstall
+can adopt legacy data if that move is safe and there is no conflict. Do not copy
+an old receipt, launcher, or environment into a new Program directory.
 
 The [one-time import tool](../scripts/import-app-data.py) previews explicitly
 selected saved files and directories. Run it from a source checkout as the
-desktop user, without sudo, while the app is closed. The destination must be
-absent: it never merges into existing AppData or overwrites another save.
+desktop user, without sudo, while the app is closed. It stages the import in the legacy AppData directory
+before the first App Center install, or provides data for a bundled utility.
+The destination must be absent. The tool does not merge files or import
+directly into an already installed App Center app's Data directory.
 For example, to import the previous Carousel library, media and preferences:
 
 ```sh

@@ -74,7 +74,9 @@ pub fn run() -> Result<(), String> {
         {
             return Ok(());
         }
-        if matches!(input, Input::Ignore) {
+        // Wake only signals the inbox; render on the next iteration if it
+        // actually opens a document. Resize/expose still repaints immediately.
+        if matches!(input, Input::Ignore | Input::Wake) {
             continue;
         }
         match editor.input(&mut ui, input) {

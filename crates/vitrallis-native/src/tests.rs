@@ -381,3 +381,208 @@ fn permission_errors_keep_source_and_document_unchanged() -> io::Result<()> {
     assert_eq!(fs::read_dir(&dir.0)?.count(), 1);
     Ok(())
 }
+
+#[test]
+fn cancelling_file_and_tree_copies_leaves_no_destination_or_staging()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = Scratch::new()?;
+    let source = dir.0.join("source");
+    fs::create_dir(&source)?;
+    let file = source.join("sample");
+    fs::write(&file, vec![23_u8; files::COPY_BUFFER * 2])?;
+    for original in [&file, &source] {
+        let destination = dir.0.join("copy");
+        let control = files::TransferControl::default();
+        let result = files::copy_entry_controlled(original, &destination, &control, &mut |_| {
+            let _accepted = control.cancel();
+        });
+        assert_eq!(
+            result.err().ok_or("copy unexpectedly completed")?.kind(),
+            std::io::ErrorKind::Interrupted
+        );
+        assert!(!destination.exists());
+        assert_eq!(
+            fs::metadata(&file)?.len(),
+            u64::try_from(files::COPY_BUFFER * 2)?
+        );
+        assert_eq!(fs::read_dir(&dir.0)?.count(), 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn cross_drive_file_move_verifies_bytes_and_keeps_the_original_on_cancel_or_change()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = Scratch::new()?;
+    let source = dir.0.join("original");
+    let destination = dir.0.join("destination");
+    let bytes = vec![41_u8; files::COPY_BUFFER * 2];
+    fs::write(&source, &bytes)?;
+    let original = fs::symlink_metadata(&source)?;
+    let target_directory = files::directory_snapshot(&destination)?;
+    let canceled = files::TransferControl::default();
+    let canceled_result = files::finish_cross_move(
+        &source,
+        &destination,
+        &original,
+        &target_directory,
+        &canceled,
+        &mut |_| {
+            let _accepted = canceled.cancel();
+        },
+    );
+    assert!(canceled_result.is_err());
+    assert_eq!(fs::read(&source)?, bytes);
+    assert!(!destination.exists());
+    let alternative = dir.0.join("changed");
+    fs::write(&alternative, b"replacement")?;
+    let changed_control = files::TransferControl::default();
+    let mut renamed = None;
+    let changed_result = files::finish_cross_move(
+        &source,
+        &destination,
+        &original,
+        &target_directory,
+        &changed_control,
+        &mut |_| {
+            if renamed.is_none() {
+                renamed = Some(fs::rename(&alternative, &source));
+            }
+        },
+    );
+    renamed.ok_or("did not exercise source replacement")??;
+    assert!(changed_result.is_err());
+    assert_eq!(fs::read(&source)?, b"replacement");
+    assert!(!destination.exists());
+    assert_eq!(fs::read_dir(&dir.0)?.count(), 1);
+    let control = files::TransferControl::default();
+    fs::write(&source, &bytes)?;
+    files::finish_cross_move(
+        &source,
+        &destination,
+        &fs::symlink_metadata(&source)?,
+        &target_directory,
+        &control,
+        &mut |_| {},
+    )?;
+    assert_eq!(fs::read(&destination)?, bytes);
+    assert!(!source.exists());
+    assert!(control.committing());
+    assert!(!control.cancel());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a disposable directory on a different filesystem (VITRALLIS_TEST_EXDEV_DIR)"]
+fn cross_device_entrypoint_uses_exclusive_rename_and_preserves_both_at_failure()
+-> Result<(), Box<dyn std::error::Error>> {
+    let local = Scratch::new()?;
+    let cross = std::path::PathBuf::from(
+        std::env::var_os("VITRALLIS_TEST_EXDEV_DIR")
+            .ok_or("Missing separate filesystem fixture")?,
+    )
+    .canonicalize()?;
+    let other = cross.join(format!("vitrallis-exdev-{}", std::process::id()));
+    fs::create_dir(&other)?;
+    let run = || -> Result<(), Box<dyn std::error::Error>> {
+        let bytes = vec![51_u8; files::COPY_BUFFER * 2];
+        let source = local.0.join("file");
+        let destination = other.join("file");
+        fs::write(&source, &bytes)?;
+        let raw = files::move_entry(&source, &destination)
+            .err()
+            .ok_or("fixture did not return EXDEV")?;
+        assert_eq!(raw.kind(), std::io::ErrorKind::CrossesDevices);
+
+        let folder = local.0.join("folder");
+        fs::create_dir(&folder)?;
+        fs::write(folder.join("keep"), &bytes)?;
+        assert!(files::begin_move(&folder, &other.join("folder")).is_err());
+        assert_eq!(fs::read(folder.join("keep"))?, bytes);
+
+        #[cfg(unix)]
+        {
+            let link = local.0.join("link");
+            std::os::unix::fs::symlink(&source, &link)?;
+            assert!(files::begin_move(&link, &other.join("link")).is_err());
+            assert!(link.is_symlink());
+        }
+
+        let collision_plan =
+            files::begin_move(&source, &destination)?.ok_or("missing EXDEV collision_plan")?;
+        fs::write(&destination, b"collision")?;
+        assert!(
+            collision_plan
+                .finish(&files::TransferControl::default(), &mut |_| {})
+                .is_err()
+        );
+        assert_eq!(fs::read(&source)?, bytes);
+        assert_eq!(fs::read(&destination)?, b"collision");
+        fs::remove_file(&destination)?;
+
+        let cancel_plan =
+            files::begin_move(&source, &destination)?.ok_or("missing EXDEV cancel_plan")?;
+        let cancel = files::TransferControl::default();
+        let stopped = cancel_plan.finish(&cancel, &mut |_| {
+            let _cancelled = cancel.cancel();
+        });
+        assert_eq!(
+            stopped.err().ok_or("cancel unexpectedly completed")?.kind(),
+            std::io::ErrorKind::Interrupted
+        );
+        assert_eq!(fs::read(&source)?, bytes);
+        assert!(!destination.exists());
+
+        let replacement = other.join("replace");
+        let moved_aside = other.join("old");
+        fs::create_dir(&replacement)?;
+        let blocked_target = replacement.join("file");
+        let replaced_folder_plan = files::begin_move(&source, &blocked_target)?
+            .ok_or("missing EXDEV directory identity plan")?;
+        fs::rename(&replacement, &moved_aside)?;
+        fs::create_dir(&replacement)?;
+        assert!(
+            replaced_folder_plan
+                .finish(&files::TransferControl::default(), &mut |_| {})
+                .is_err()
+        );
+        assert_eq!(fs::read(&source)?, bytes);
+        assert!(!blocked_target.exists());
+        fs::remove_dir(&replacement)?;
+        fs::remove_dir(&moved_aside)?;
+
+        let outbound_plan =
+            files::begin_move(&source, &destination)?.ok_or("missing EXDEV outbound_plan")?;
+        outbound_plan.finish(&files::TransferControl::default(), &mut |_| {})?;
+        assert_eq!(fs::read(&destination)?, bytes);
+        assert!(!source.exists());
+
+        // Exercise a USB source too, including rename identity across directories.
+        let inbound_plan =
+            files::begin_move(&destination, &source)?.ok_or("missing EXDEV inbound_plan")?;
+        inbound_plan.finish(&files::TransferControl::default(), &mut |_| {})?;
+        assert_eq!(fs::read(&source)?, bytes);
+        assert!(!destination.exists());
+        assert_eq!(fs::read_dir(&other)?.count(), 0);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let locked_plan =
+                files::begin_move(&source, &destination)?.ok_or("missing EXDEV locked_plan")?;
+            fs::set_permissions(&local.0, fs::Permissions::from_mode(0o500))?;
+            let moved = locked_plan.finish(&files::TransferControl::default(), &mut |_| {});
+            fs::set_permissions(&local.0, fs::Permissions::from_mode(0o700))?;
+            // This branch requires an unprivileged host. Container root may bypass mode bits.
+            if let Err(error) = moved {
+                assert!(error.to_string().contains("Verified copy published"));
+                assert_eq!(fs::read(&source)?, bytes);
+                assert_eq!(fs::read(&destination)?, bytes);
+            }
+        }
+        Ok(())
+    };
+    let result = run();
+    fs::remove_dir_all(other)?;
+    result
+}
