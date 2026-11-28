@@ -10,8 +10,9 @@ arti_output=${2:-target/release}
 arti_build_root=${VITRALLIS_ARTI_BUILD_DIR:-"$project/target/arti-build/$arti_target"}
 mkdir -p "$arti_build_root"
 arti_build_root=$(cd "$arti_build_root" && pwd)
-temporary=$(mktemp -d "$arti_build_root/.source.XXXXXXXX")
-trap 'rm -rf -- "$temporary"' EXIT
+# Keep the untouched publisher manifest outside the Shell Cargo workspace.
+temporary=$(mktemp -d "${TMPDIR:-/tmp}/vitrallis-arti-source.XXXXXXXX")
+trap 'rm -rf -- "$temporary"' 0
 trap 'exit 130' INT
 trap 'exit 143' TERM
 curl -q -fSL --proto '=https' --proto-redir '=https' --max-redirs 3 --connect-timeout 15 \
