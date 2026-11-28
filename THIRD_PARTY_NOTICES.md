@@ -28,8 +28,8 @@ text or a documented source offer before that binary is cleared.
 - SDL2 is dynamically supplied by the OS through pkg-config, not built with the
   bundled SDL feature. The sdl2-sys crate also carries SDL's zlib terms. Preserve
   those notices if redistributing its sources or a runtime library.
-- Arti **2.8.0** is a separate bundled executable, built by
-  `scripts/build-arti.sh` with the pinned published feature set. Its metadata
+- Arti **2.7.0** is a separate bundled executable, built by
+  `scripts/build-arti.sh` with the pinned published feature set and the reviewed bridge lock. Its metadata
   declares MIT OR Apache-2.0; the MIT text at the exact source revision is
   included, because the registry package omits the top-level license texts.
   The binary links only that pinned feature graph; the conservative inventory
@@ -39,11 +39,12 @@ text or a documented source offer before that binary is cleared.
   **MIT** for MIT/Apache-2.0 crates, **MPL-2.0** for the dual LGPL-3.0-or-later OR
   MPL-2.0 `priority-queue`, with `option-ext` (MPL-2.0) and `ring`
   (Apache-2.0 AND ISC) texts retained. `libsqlite3-sys` bundles SQLite (public
-  domain), `zstd-sys` bundles Zstandard 1.5.7 (BSD-3-Clause) and `liblzma-sys`
+  domain), `zstd-sys` bundles Zstandard 1.6.0 (BSD-3-Clause) and `liblzma-sys`
   bundles XZ Utils liblzma (0BSD); their notices are preserved. A complete
   binary notice set still requires resolving any missing text for a crate that is
   actually linked.
-  The 2.8.0 inventory covers the selected ARMv7, AArch64 and x86-64 graphs.
+  The bridge notice additions cover the reviewed lock changes. The historical
+  2.8.0 inventory remains recorded separately.
   The earlier 1.0.3 refresh verified all 426 selected ARMv7 normal/build packages and
   records 106 new or updated inventory rows. The Tor-family MIT text is verified
   at registry source `ce8bc6e0998bd5a4efdf06dd62dce53c98ea1087`; derive-deftly's

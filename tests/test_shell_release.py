@@ -36,8 +36,8 @@ class ShellRelease(unittest.TestCase):
         for name in RELEASE.BINARIES:
             (self.binaries / name).write_bytes(self.data)
 
-    def version(self, version):
-        self.check.side_effect = [json.dumps({'packages': [{'name': 'vitrallis-shell', 'version': version}]}).encode()] + [('Arti 2.8.0' if name == 'arti' else name + ' ' + version) + '\n' for name in RELEASE.BINARIES]
+    def version(self, version, arti='2.7.0', proxy_help='Usage: arti proxy [OPTIONS]\n-c, --config <FILE>'):
+        self.check.side_effect = [json.dumps({'packages': [{'name': 'vitrallis-shell', 'version': version}]}).encode()] + [('Arti ' + arti if name == 'arti' else name + ' ' + version) + '\n' for name in RELEASE.BINARIES] + [proxy_help]
 
     def package(self, target='x86_64-unknown-linux-gnu', tag='v1.2.3', runner=None):
         RELEASE.package(self.binaries, target, self.output, tag, runner)
@@ -69,9 +69,20 @@ class ShellRelease(unittest.TestCase):
             self.assertEqual((self.output / notice).read_bytes(), (ROOT / notice).read_bytes())
             self.assertEqual((self.output / notice).stat().st_mode & 0o777, 0o644)
         self.assertEqual((apps / 'sentinel').read_text(), 'untouched')
-        self.assertEqual(self.check.call_count, 6)
+        self.assertEqual(self.check.call_count, 7)
         for i, binary in enumerate(RELEASE.BINARIES, 1):
             self.assertEqual(self.check.call_args_list[i].args[0], [str((self.binaries / binary).resolve()), '--version'])
+
+    def test_compatible_arti_later_version_is_accepted(self):
+        self.version('1.2.3', arti='2.8.0')
+        self.package()
+        self.assertTrue(self.output.exists())
+
+    def test_arti_missing_proxy_config_is_refused(self):
+        self.version('1.2.3', proxy_help='Usage: arti proxy [OPTIONS]\n--config-dir <DIR>')
+        with self.assertRaisesRegex(ValueError, 'arti'):
+            self.package()
+        self.assertFalse(self.output.exists())
 
     def test_every_payload_validates_notices_but_only_the_canonical_one_stages_them(self):
         self.data = bytearray(84)
@@ -96,6 +107,8 @@ class ShellRelease(unittest.TestCase):
         def check(command, **kwargs):
             if command[0] == 'cargo':
                 return json.dumps({'packages': [{'name': 'vitrallis-shell', 'version': '1.2.3'}]}).encode()
+            if command[-2:] == ['proxy', '--help']:
+                return 'Usage: arti proxy [OPTIONS]\n-c, --config <FILE>'
             binary = Path(command[-2]).name
             return ('Arti 2.8.0' if binary == 'arti' else binary + ' 1.2.3') + '\n'
 

@@ -100,19 +100,17 @@ The release job starts from `rust:1.100.0-bookworm` and installs and selects
 1.100.1 explicitly. The Debian glibc
 2.36 / SDL2 2.26.5 and ARMv7 hard-float contracts remain unchanged.
 
-Arti advances from 2.7.0 to **2.8.0**, the latest published stable release. The
-separate executable uses its publisher's lockfile and the existing feature set.
-Current installation, update, packaging and Tor consumers require that exact
-Arti version. [Arti 2.8.0 release notes](https://blog.torproject.org/arti_2_8_0_released/).
+The 1.0.5 bridge builds **Arti 2.7.0** from the checksum-pinned publisher archive
+and the separately reviewed [Cargo lock](../scripts/arti-2.7.0.Cargo.lock).
+It does not use the unmodified upstream lock. This lets an already-installed
+1.0.4 updater verify the genuine 2.7.0 version and install the bridge. The
+new updater accepts stable Arti 2.x releases from 2.7 when the required proxy
+interface is present. This is not a promise of future major-version compatibility.
 
-Arti 2.8.0's published lockfile still selects `libsqlite3-sys` 0.38.2, `rsa`
-0.9.10 and `url` 2.5.8 in the Linux build graph. RustSec reports advisories for
-these versions. The SQLite fix requires `rusqlite` 0.41 or later, while Arti's
-`tor-dirmgr` 0.48.0 requires `>=0.36.0, <0.41.0`. The RSA fix requires `rsa` 0.10
-or later, while `tor-llcrypto` 0.48.0 requires `^0.9.10`. The published lockfile
-also pins `url` before its 2.5.9 fix. [SQLite advisory](https://rustsec.org/advisories/RUSTSEC-2026-0459),
-[RSA advisory](https://rustsec.org/advisories/RUSTSEC-2023-0071),
-[URL advisory](https://rustsec.org/advisories/RUSTSEC-2026-0592).
+The bridge updates Rustls, WebPKI, ctutils, URL and the Zstandard crates without
+altering Arti source or its selected features. Both ARMv7 and x86-64 graphs retain
+three advisory findings for bundled SQLite, RSA and crypto-bigint. Their scope
+and limitations are described in the [release notes](releases.md#compatibility-and-security).
 
 ## Application dependency boundaries
 

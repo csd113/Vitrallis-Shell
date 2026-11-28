@@ -21,10 +21,26 @@ PocketCHIP certification has been performed. The new app data is retained
 when restoring an older shell, but packages under the new program root
 are visible only in shells that support it.
 
-**Publication is pending updater compatibility.** The published 1.0.4
-updater requires Arti 2.7.0 exactly, while this candidate builds Arti 2.8.0.
-The bundled dependency advisories and compatibility must be addressed before
-publishing this candidate as stable.
+### Compatibility and security
+
+This bridge ships genuine Arti 2.7.0 so already-installed 1.0.4 updaters can
+install it. The separate reviewed lock removes the Rustls, WebPKI, URL, ctutils
+and Zstandard findings in the original publisher lock. The three remaining
+dependency advisories concern bundled SQLite opening locally writable
+database/WAL data, RSA private-key timing, and variable-time operations on
+secret integers. Vitrallis keeps Arti state in a private user directory. That
+limits access by other local accounts, but is not a SQLite fix or a defense
+against another process running as the same user. The crypto findings remain
+open, and reachability in the bundled client was not established.
+[SQLite](https://rustsec.org/advisories/RUSTSEC-2026-0459),
+[RSA](https://rustsec.org/advisories/RUSTSEC-2023-0071), and
+[crypto-bigint](https://rustsec.org/advisories/RUSTSEC-2026-0387).
+
+From 1.0.5 onward, a verified bundle can use stable Arti 2.x from 2.7 onward
+if it still supports the required proxy interface. The four Vitrallis
+executables must still match the selected release exactly. Bundle and file
+checksums, target ABI, verified restore, and the runtime SOCKS readiness
+check are unchanged.
 
 ## 1.0.4 — reliability hardening release
 
@@ -458,7 +474,8 @@ complete Rust/Python tests, native release build, SDL smoke checks and
 repository/documentation validation. Separate host CI also validates the declared Rust 1.100.1 minimum and latest stable.
 
 Packaging checks each executable's target and version: the four Vitrallis binaries
-match the workspace version. Arti independently reports 2.8.0. ARMv7
+match the workspace version. Arti independently reports a stable compatible
+version and must expose its proxy configuration interface. ARMv7
 cross-builds are checked under QEMU with the Cortex-A8 CPU model, including
 version probes, a 480×272 shell frame and native-app smokes. Both architecture
 bundles require glibc 2.36+ and SDL2 2.26.5+.

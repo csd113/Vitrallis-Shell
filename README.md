@@ -63,7 +63,7 @@ record the build, method and limits.
 
 ## Installation
 
-The current published bundle is [Vitrallis Shell 1.0.4](https://github.com/csd113/Vitrallis-Shell/releases/tag/v1.0.4).
+See the [latest published Vitrallis Shell release](https://github.com/csd113/Vitrallis-Shell/releases/latest).
 It contains the shell, Terminal, Notepad, Files and the shared Arti executable.
 See the [changelog](docs/releases.md#104--reliability-hardening-release) for the
 reliability hardening in this release.

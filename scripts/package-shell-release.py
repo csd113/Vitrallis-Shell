@@ -8,6 +8,7 @@ directory, so each published release carries exactly one copy of each notice
 beside the architecture bundles."""
 import argparse
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import struct
@@ -28,6 +29,14 @@ NOTICE_LIMITS = {'LICENSE': 64 * 1024,
                  'THIRD_PARTY_NOTICES.md': 1024 * 1024,
                  'THIRD_PARTY_LICENSES.txt': 16 * 1024 * 1024}
 NOTICE_TARGET = 'x86_64-unknown-linux-gnu'
+
+
+def arti_contract():
+    path = ROOT / 'integrations/pocketchip/install-session.py'
+    spec = importlib.util.spec_from_file_location('release_arti_contract', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def inventory(directory, target, version, runner):
@@ -52,8 +61,14 @@ def inventory(directory, target, version, runner):
             stream.seek(0)
             digest = hashlib.file_digest(stream, 'sha256').digest()
         command = ([str(runner)] if runner is not None else []) + [str(binary.resolve()), '--version']
-        output = subprocess.check_output(command, timeout=5, text=True).strip()
-        valid = output.splitlines()[:1] == ['Arti 2.8.0'] if name == 'arti' else output == name + ' ' + version
+        output = subprocess.check_output(command, timeout=5, text=True)
+        if name == 'arti':
+            checker = arti_contract()
+            help_text = subprocess.check_output(
+                [*command[:-1], 'proxy', '--help'], timeout=5, text=True)
+            valid = checker.supported_arti(output) and checker.arti_proxy_help(help_text)
+        else:
+            valid = output.strip() == name + ' ' + version
         if not valid:
             raise ValueError('Executable version does not match Cargo metadata: ' + name)
         entries.append((binary, binary.stat().st_size, digest))

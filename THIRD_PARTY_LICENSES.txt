@@ -1844,6 +1844,8 @@ wasm-bindgen-macro 0.2.129/LICENSE-APACHE
 wasm-bindgen-macro-support 0.2.129/LICENSE-APACHE
 wasm-bindgen-shared 0.2.129/LICENSE-APACHE
 web-sys 0.3.106/LICENSE-APACHE
+form_urlencoded 1.2.3/LICENSE-APACHE
+url 2.5.9/LICENSE-APACHE
 ========================================================================
                               Apache License
                         Version 2.0, January 2004
@@ -8118,6 +8120,7 @@ SOFTWARE.
 Text ID: 20c7855c364d57ea
 Sources:
 form_urlencoded 1.2.2/LICENSE-MIT
+form_urlencoded 1.2.3/LICENSE-MIT
 ========================================================================
 Copyright (c) 2013-2016 The rust-url developers
 
@@ -10860,6 +10863,7 @@ Sources:
 idna 1.1.0/LICENSE-MIT
 percent-encoding 2.3.2/LICENSE-MIT
 url 2.5.8/LICENSE-MIT
+url 2.5.9/LICENSE-MIT
 ========================================================================
 Copyright (c) 2013-2025 The rust-url developers
 
@@ -25869,6 +25873,7 @@ Text ID: f9c375a1be4a41f7
 Sources:
 zstd-sys 2.0.16+zstd.1.5.7/zstd/COPYING
 zstd-sys 2.1.2+zstd.1.5.7/zstd/COPYING
+zstd-sys 2.2.0+zstd.1.6.0/zstd/COPYING
 ========================================================================
                     GNU GENERAL PUBLIC LICENSE
                        Version 2, June 1991
@@ -26215,6 +26220,7 @@ Text ID: 7055266497633c90
 Sources:
 zstd-sys 2.0.16+zstd.1.5.7/zstd/LICENSE
 zstd-sys 2.1.2+zstd.1.5.7/zstd/LICENSE
+zstd-sys 2.2.0+zstd.1.6.0/zstd/LICENSE
 ========================================================================
 BSD License
 
@@ -30947,6 +30953,7 @@ hashbag 0.1.13/LICENSE-APACHE
 Text ID: bf7017a73a95ea63
 Sources:
 zstd-sys 2.1.2+zstd.1.5.7/LICENSE.BSD-3-Clause
+zstd-sys 2.2.0+zstd.1.6.0/LICENSE.BSD-3-Clause
 ========================================================================
 The auto-generated bindings are under the 3-clause BSD license:
 
@@ -31044,6 +31051,9 @@ Sources:
 zstd 0.14.3/LICENSE
 zstd-safe 8.2.0/LICENSE
 zstd-sys 2.1.2+zstd.1.5.7/LICENSE
+zstd 0.13.4/LICENSE
+zstd-safe 7.4.2/LICENSE
+zstd-sys 2.2.0+zstd.1.6.0/LICENSE
 ========================================================================
 BSD 3-Clause License
 
@@ -31593,3 +31603,40 @@ DEALINGS IN THE SOFTWARE.
 
 
 ========================================================================
+
+Arti 2.7.0 bridge dependency texts
+
+========================================================================
+Text ID: 982cd76c8a6b5c59
+Sources:
+zstd-sys 2.2.0+zstd.1.6.0/LICENSE.BSD-2-Clause
+========================================================================
+The decoders for legacy formats, in zstd/lib/legacy/, include code under the
+2-clause BSD license:
+
+BSD 2-Clause License
+
+Copyright (C) 2013-2016, Yann Collet.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

@@ -57,7 +57,11 @@ def binary():
         if not os.path.isfile(candidate):
             continue
         result = subprocess.run([candidate, '--version'], capture_output=True, timeout=5, check=True)
-        if result.stdout.splitlines()[:1] == [b'Arti 2.8.0']:
+        line = result.stdout.split(b'\n', 1)[0].rstrip(b'\r')
+        if len(line) > 85:
+            continue
+        match = re.fullmatch(rb'Arti 2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?', line)
+        if match is not None and 7 <= int(match.group(1)) < 2**64 and int(match.group(2)) < 2**64:
             return candidate
     raise ValueError('Arti missing; reinstall Vitrallis or check Software Updates')
 

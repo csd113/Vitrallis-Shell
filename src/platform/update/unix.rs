@@ -169,6 +169,19 @@ impl Installation {
             if !version_matches(name, version, &output) {
                 return Err(format!("Bundled {name} version does not match the release"));
             }
+            if name == "arti" {
+                let help = super::super::command::run(
+                    executable
+                        .to_str()
+                        .ok_or("Installation path is not UTF-8")?,
+                    &["proxy", "--help"],
+                )?;
+                if !arti_proxy_help(&help) {
+                    return Err(
+                        "Bundled Arti does not support the required proxy configuration".into(),
+                    );
+                }
+            }
         }
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
         self.prepared = Some(Prepared {
@@ -316,10 +329,23 @@ impl Installation {
 }
 fn version_matches(name: &str, version: &semver::Version, output: &str) -> bool {
     if name == "arti" {
-        output.lines().next() == Some("Arti 2.8.0")
+        output
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix("Arti "))
+            .filter(|value| value.len() <= 80)
+            .and_then(|value| semver::Version::parse(value).ok())
+            .is_some_and(|companion| {
+                companion.major == 2 && companion.minor >= 7 && companion.pre.is_empty()
+            })
     } else {
         output.trim() == format!("{name} {version}")
     }
+}
+fn arti_proxy_help(help: &str) -> bool {
+    help.lines()
+        .any(|line| line.starts_with("Usage: arti proxy "))
+        && help.split_ascii_whitespace().any(|word| word == "--config")
 }
 // std OpenOptions has no no-follow flag; this existing libc constant is provided
 // by the shared native helper so the shell keeps its unsafe-code prohibition.

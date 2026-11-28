@@ -527,10 +527,21 @@ end
         generation.mkdir()
         for name in m.BINARIES:
             path = generation / name
-            version = '2.8.0' if name == 'arti' else '0.1.0-test'
-            path.write_text('#!/bin/sh\nprintf "' + ('Arti' if name == 'arti' else name) + ' ' + version + '\\n"\n')
+            title = 'Arti' if name == 'arti' else name
+            capability = ('if [ "$1" = proxy ]; then printf "Usage: arti proxy [OPTIONS]\\n-c, --config <FILE>\\n"; exit; fi\n'
+                          if name == 'arti' else '')
+            path.write_text('#!/bin/sh\n' + capability + 'printf "' + title + ' '
+                            + ('2.7.0' if name == 'arti' else '0.1.0-test') + '\\n"\n')
             path.chmod(0o755)
         m.verify_versions(generation)
+        arti = generation / 'arti'
+        compatible = arti.read_text()
+        arti.write_text(compatible.replace('2.7.0', '2.8.0'))
+        m.verify_versions(generation)
+        arti.write_text(compatible.replace('--config', '--config-dir'))
+        with self.assertRaisesRegex(ValueError, 'proxy configuration'):
+            m.verify_versions(generation)
+        arti.write_text(compatible)
         (generation / 'vitrallis-files').write_text('#!/bin/sh\nprintf "vitrallis-files 0.2.0\\n"\n')
         with self.assertRaisesRegex(ValueError, 'version mismatch'):
             m.verify_versions(generation)

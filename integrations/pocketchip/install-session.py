@@ -137,18 +137,40 @@ def limit_probe_output():
     resource.setrlimit(resource.RLIMIT_FSIZE, (4096, 4096))
 
 
+def bounded_probe(executable, *args):
+    with tempfile.TemporaryFile() as output:
+        subprocess.run([str(executable), *args], stdin=subprocess.DEVNULL,
+                       stdout=output, stderr=output, timeout=5, check=True,
+                       preexec_fn=limit_probe_output)
+        output.seek(0)
+        return output.read(4097).decode('ascii')
+
+
+def supported_arti(text):
+    line = text.split('\n', 1)[0].rstrip('\r')
+    if len(line) > 85:
+        return False
+    match = re.fullmatch(r'Arti 2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?', line)
+    return (match is not None and 7 <= int(match.group(1)) < 2**64
+            and int(match.group(2)) < 2**64)
+
+
+def arti_proxy_help(text):
+    return (any(line.startswith('Usage: arti proxy ') for line in text.splitlines())
+            and '--config' in text.split())
+
+
 def verify_versions(generation, expected=None):
     for name in BINARIES:
-        with tempfile.TemporaryFile() as output:
-            subprocess.run([str(generation / name), '--version'], stdin=subprocess.DEVNULL,
-                           stdout=output, stderr=output, timeout=5, check=True,
-                           preexec_fn=limit_probe_output)
-            output.seek(0)
-            text = output.read(4097).decode('ascii').strip()
+        executable = generation / name
+        text = bounded_probe(executable, '--version')
         if name == 'arti':
-            if text.splitlines()[:1] != ['Arti 2.8.0']:
+            if not supported_arti(text):
                 raise ValueError('Bundled executable version mismatch: arti')
+            if not arti_proxy_help(bounded_probe(executable, 'proxy', '--help')):
+                raise ValueError('Bundled Arti does not support the required proxy configuration')
             continue
+        text = text.strip()
         match = re.fullmatch(re.escape(name) + r' ([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)', text)
         if match is None or (expected is not None and expected != match.group(1)):
             raise ValueError('Bundled executable version mismatch: ' + name)

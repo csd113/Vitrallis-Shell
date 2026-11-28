@@ -11,6 +11,24 @@ The separate [Rust binary runtime inventory](rust-runtime-licenses.md) covers
 the Rust 1.100.1 standard library and compiler intrinsics. Resolve any missing
 notice that applies to a shipped binary before clearing a release.
 
+## Arti 2.7.0 bridge lock updates
+
+The 1.0.5 release uses the publisher's genuine 2.7.0 source. Unchanged
+dependencies retain their existing notices below. These are the new lock
+entries relative to the publisher's 2.7.0 lock. Collected source texts and hashes
+are in the [verbatim notices](../THIRD_PARTY_LICENSES.txt).
+
+| Crate | Version | Cargo license | Text IDs |
+| --- | --- | --- | --- |
+| ctutils | 0.4.6 | Apache-2.0 OR MIT | cfc7749b96f63bd3, 91585c36e4fb9ab4 |
+| form_urlencoded | 1.2.3 | MIT OR Apache-2.0 | a60eea8175145316, 20c7855c364d57ea |
+| rustls | 0.23.46 | Apache-2.0 OR ISC OR MIT | a60eea8175145316, 7cfafc877eccc46c, 709e3175b4212f7b |
+| rustls-webpki | 0.103.16 | ISC | 5b698ca13897be3a |
+| url | 2.5.9 | MIT OR Apache-2.0 | a60eea8175145316, b38f11f6096706e6 |
+| zstd | 0.13.4 | BSD-3-Clause | ce4868c8e4ebe47a |
+| zstd-safe | 7.4.2 | BSD-3-Clause | ce4868c8e4ebe47a |
+| zstd-sys | 2.2.0+zstd.1.6.0 | BSD-3-Clause AND BSD-2-Clause | ce4868c8e4ebe47a, 982cd76c8a6b5c59, bf7017a73a95ea63, 7055266497633c90, f9c375a1be4a41f7 |
+
 ## Rust 1.100.1 workspace and Arti 2.8.0 refresh
 
 The 2026-11-27 review checked the workspace lock and the complete upstream

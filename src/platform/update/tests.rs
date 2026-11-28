@@ -283,9 +283,20 @@ fn arti_version_is_independent_and_other_companions_remain_exact() -> Result<(),
         &version,
         "Arti 2.8.0\nRuntime: tokio\n"
     ));
+    assert!(version_matches("arti", &version, "Arti 2.7.0"));
+    assert!(version_matches("arti", &version, "Arti 2.10.1+upstream"));
+    assert!(arti_proxy_help(
+        "Usage: arti proxy [OPTIONS]\n-c, --config <FILE>"
+    ));
+    assert!(!arti_proxy_help(
+        "Usage: arti proxy [OPTIONS]\n--config-dir <DIR>"
+    ));
+    assert!(!arti_proxy_help("Usage: other proxy [OPTIONS]\n--config"));
     for wrong in [
         "arti 0.1.0-beta4",
         "Arti 2.5.0",
+        "Arti 3.0.0",
+        "Arti 2.07.0",
         "Arti 2.8.0-extra",
         "\nArti 2.8.0",
     ] {
@@ -316,19 +327,46 @@ fn release_bundle_upgrade_probe() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     };
     let version = semver::Version::parse(&std::env::var("VITRALLIS_TEST_UPDATE_VERSION")?)?;
-    let (scratch, target) = fixture()?;
-    let mut installation = Installation::open(&target)?;
+    let fixture = RestoreFixture::new()?;
+    let user_data = [
+        (
+            "Documents/Vitrallis/AppData/io.test.old/save.txt",
+            b"old save".as_slice(),
+        ),
+        (
+            "Documents/Apps/io.test.new/Data/save.txt",
+            b"new save".as_slice(),
+        ),
+        (".config/vitrallis/home-title", b"Fixture title".as_slice()),
+        (".config/vitrallis/startup-splash", b"off\n".as_slice()),
+    ];
+    for (path, contents) in user_data {
+        let target = fixture.root.join(path);
+        secure_directory(target.parent().ok_or("Missing user directory")?)?;
+        fs::write(target, contents)?;
+    }
+    let mut installation = Installation::open(&fixture.target())?;
     let mut payload = installation.payload()?;
-    let mut source = File::open(bundle_path)?;
+    let mut source = File::open(&bundle_path)?;
+    let digest = hash_file(Path::new(&bundle_path))?;
     let _copied_fixture_bytes = io::copy(&mut source, &mut payload)?;
     assert_eq!(payload.seek(SeekFrom::Start(0))?, 0_u64);
-    installation.ready(payload, &version, super::super::Target::current()?, [9; 32])?;
+    installation.ready(payload, &version, super::super::Target::current()?, digest)?;
     assert!(installation.commit()?);
-    assert!(scratch.0.join("current/arti").is_file());
+    assert!(fixture.root.join("current/arti").is_file());
     let relaunch = installation.relaunch_target()?;
     drop(installation);
-    let (_guard, command) = relaunch_command(&relaunch, [])?;
-    assert_eq!(command.get_program(), relaunch.executable);
+    {
+        let (_guard, command) = relaunch_command(&relaunch, [])?;
+        assert_eq!(command.get_program(), relaunch.executable);
+    }
+    let updated = Installation::open(&relaunch.executable)?;
+    assert!(updated.rollback()?.durable);
+    assert_eq!(fixture.current()?, fixture.active);
+    for (path, contents) in user_data {
+        assert_eq!(fs::read(fixture.root.join(path))?, contents);
+    }
+
     Ok(())
 }
 
