@@ -2401,7 +2401,7 @@ fn music_layout_uninstall_ignores_unrelated_nondumpable_process() -> Result<(), 
     let denied = std::fs::read_link(&executable)
         .err()
         .ok_or("Fixture did not produce EACCES")?;
-    assert_eq!(denied.raw_os_error(), Some(13));
+    assert_eq!(denied.raw_os_error(), Some(13_i32));
 
     let (mut package, mut files) = generic()?;
     // Exact published Music package layout at the catalog's pinned commit.
