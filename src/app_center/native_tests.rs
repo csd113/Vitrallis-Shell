@@ -97,6 +97,142 @@ fn native_install_launch_process_detection_update_and_uninstall() -> Result<(), 
     );
     Ok(())
 }
+
+#[test]
+fn official_places_source_move_updates_legacy_install_and_local_uninstall_works_independently()
+-> Result<(), String> {
+    let (scratch, loc) = tests::locations()?;
+    let old_source = super::sources::Repository::parse("csd113/places")?;
+    let official = super::sources::Repository::parse(super::sources::DEFAULT)?;
+    let ((old, old_files), (next, next_files)) = (
+        {
+            let (p, f) = package("0.11.2", binary(&scratch.0, "v1")?)?;
+            places_package(p, f, old_source.clone())?
+        },
+        {
+            let (p, f) = package("0.12.0", binary(&scratch.0, "v2")?)?;
+            places_package(p, f, official.clone())?
+        },
+    );
+    let legacy = seed_legacy_places(&loc, &old, &old_files)?;
+    assert_eq!(loc.root(&old), legacy);
+    let mut untrusted = next.clone();
+    untrusted.repository = super::sources::Repository::parse("other/source")?;
+    assert!(install::check(&loc, untrusted).is_err());
+    let mut wrong_package = next.clone();
+    wrong_package.directory = "apps/places".into();
+    assert!(install::check(&loc, wrong_package).is_err());
+    let check = install::check(&loc, next.clone())?;
+    assert!(check.ready);
+    assert!(check.status.contains("official Vitrallis-Apps source"));
+    let next_plan = install::prepare(&loc, next.clone(), next_files)?;
+    assert_eq!(
+        uninstall::local_package(&loc, &old.id)?.repository,
+        old_source
+    );
+    install::install(&loc, &next_plan)?;
+    assert_eq!(
+        uninstall::local_package(&loc, &next.id)?.repository,
+        official
+    );
+    assert_eq!(
+        uninstall::local_package(&loc, &next.id)?.version,
+        next.version
+    );
+    assert!(legacy.join(&next.entry).is_file());
+    assert_eq!(
+        std::fs::read(loc.app_data(&old.id)?.join("sentinel")).map_err(|e| e.to_string())?,
+        b"keep saved data"
+    );
+
+    let (_second, removal_loc) = tests::locations()?;
+    let removal_root = seed_legacy_places(&removal_loc, &old, &old_files)?;
+    // Open the installed-app controls with a newer catalog row already
+    // selected. The worker must keep that row but uninstall by the receipt.
+    let public_row = install::check(&removal_loc, next.clone())?;
+    let mut rows = vec![public_row];
+    let (updates, _events) = super::mpsc::channel();
+    let key = super::select_installed(&removal_loc, &old.id, &mut rows, &updates)?;
+    assert_eq!(key, next.key());
+    let kept_row = rows.first().ok_or("Missing catalog row")?;
+    assert_eq!(kept_row.package.repository, official);
+    let mut other_origin = kept_row.clone();
+    other_origin.package.origin = super::sources::Repository::parse("other/catalog")?;
+    assert!(super::uninstall_row(&removal_loc, &other_origin).is_err());
+    assert!(removal_root.join(&old.entry).is_file());
+    super::uninstall_row(&removal_loc, kept_row)?;
+    assert!(!removal_root.join(&old.entry).exists());
+    assert_eq!(
+        std::fs::read(removal_loc.legacy_data(&old.id)?.join("sentinel"))
+            .map_err(|e| e.to_string())?,
+        b"keep saved data"
+    );
+    Ok(())
+}
+fn places_package(
+    mut p: metadata::Package,
+    mut files: Files,
+    repository: super::sources::Repository,
+) -> Result<(metadata::Package, Files), String> {
+    let arm = if metadata::native_target() == "armv7-unknown-linux-gnueabihf" {
+        "bin/fixture"
+    } else {
+        // The secondary target is validated but never executed on this host.
+        let mut elf = vec![0; 64];
+        elf.get_mut(..7)
+            .ok_or("Missing ELF header")?
+            .copy_from_slice(b"\x7fELF\x01\x01\x01");
+        *elf.get_mut(16).ok_or("Missing ELF type")? = 2;
+        *elf.get_mut(18).ok_or("Missing ELF machine")? = 40;
+        elf.get_mut(36..40)
+            .ok_or("Missing ELF flags")?
+            .copy_from_slice(&0x0500_0400_u32.to_le_bytes());
+        let _previous = files.insert("bin/arm-fixture".into(), elf);
+        "bin/arm-fixture"
+    };
+    let manifest = format!(
+        "manifest_version = 1\nname = \"Places\"\nid = \"io.vitrallis.liminalrust\"\nversion = {:?}\nruntime = \"rust\"\n[binaries]\narmv7-unknown-linux-gnueabihf = {arm:?}\n{}[permissions]\nnetwork = false\naudio = false\nstorage = false\n",
+        p.version.to_string(),
+        if metadata::native_target() == "armv7-unknown-linux-gnueabihf" {
+            String::new()
+        } else {
+            format!("{} = \"bin/fixture\"\n", metadata::native_target())
+        },
+    );
+    let _old_manifest = files.insert("app.toml".into(), manifest.into_bytes());
+    p.id = "io.vitrallis.liminalrust".into();
+    p.name = "Places".into();
+    p.origin = super::sources::Repository::parse(super::sources::DEFAULT)?;
+    p.repository = repository;
+    p.runtime = metadata::RuntimeKind::parse(&metadata::manifest(
+        files.get("app.toml").ok_or("No fixture manifest")?,
+    )?)?;
+    p.directory = "apps/places-pocketchip".into();
+    Ok((tests::inventory(p, &files), files))
+}
+fn seed_legacy_places(
+    loc: &super::storage::Locations,
+    old: &metadata::Package,
+    old_files: &Files,
+) -> Result<PathBuf, String> {
+    // Install first as an ordinary managed package, then move its fixture
+    // payload to the legacy root.
+    let plan = install::prepare(loc, old.clone(), old_files.clone())?;
+    install::install(loc, &plan)?;
+    let old_root = loc.root(old);
+    let legacy = loc.legacy_apps().join(&old.id);
+    std::fs::create_dir_all(loc.legacy_apps()).map_err(|error| error.to_string())?;
+    std::fs::rename(&old_root, &legacy).map_err(|error| error.to_string())?;
+    let launcher = loc.state.join("launchers").join(&old.id);
+    // A missing generated launcher is repairable and is not user data.
+    std::fs::remove_file(launcher).map_err(|error| error.to_string())?;
+    let data = loc.app_data(&old.id)?;
+    std::fs::create_dir_all(&data).map_err(|error| error.to_string())?;
+    std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o700))
+        .map_err(|error| error.to_string())?;
+    std::fs::write(data.join("sentinel"), b"keep saved data").map_err(|error| error.to_string())?;
+    Ok(legacy)
+}
 fn run_and_close(
     loc: &super::storage::Locations,
     p: &metadata::Package,

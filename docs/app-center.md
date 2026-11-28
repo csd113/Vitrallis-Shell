@@ -103,6 +103,12 @@ catalog origin and package source; a different source cannot silently take over 
 installation. A separate package source requires **Details → Trust source**
 confirmation. Approvals apply to that originating catalog and are rechecked on
 installation. Cached availability is not proof that an offline download will work.
+The official PocketCHIP Places package is an explicit exception for an older
+receipt under the built-in catalog. It can update once from the former source
+to the newer package in Vitrallis-Apps. The update keeps the installed ID and
+data directory, rechecks the existing inventory, and records the new source
+only on success. This does not allow other source switches. Removal uses the
+local receipt, not the source currently advertised in the catalog.
 
 ## Changelog and icon contract
 
@@ -239,13 +245,16 @@ mode. The former per-release cache namespace has been removed; it repeatedly
 compiled Python library source while apps intentionally disabled cache writes.
 Obsolete pre-release launch scripts must be replaced through fresh app installs
 with the current Shell; custom launchers remain protected. Same-version
-republishing, downgrades, source switches
-and modified managed source files are rejected before replacement.
+republishing, downgrades, other source switches and modified managed source
+files are rejected before replacement.
 
 Running-app detection reads the **installed manifest's runtime entry**, even when the
 available version changes entry paths. **Close and update** defaults to Cancel.
 Confirmation matches the exact Python script or native executable and process start identity, then sends TERM
 and waits up to eight seconds. New or unclosed matching processes block mutation.
+On Linux some same-user system services don't expose their executable link.
+An unreadable link only blocks work when the process cannot be distinguished
+from the selected app. Process names and arguments alone never authorize a signal.
 Updated apps remain closed until the user opens them.
 
 ## Transactions, discovery and recovery

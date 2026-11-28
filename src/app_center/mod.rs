@@ -174,7 +174,7 @@ fn service(
                         updates,
                         Update::Progress(format!("Uninstalling {}", row.package.name)),
                     );
-                    let result = uninstall::uninstall(loc, &row.package);
+                    let result = uninstall_row(loc, row);
                     changed = true;
                     refresh_after_uninstall(loc, row);
                     notify(updates, Update::Row(Box::new(Row::from(&*row))));
@@ -191,6 +191,15 @@ fn service(
             notify(updates, Update::SelectedInstalled(key));
         }
     }
+}
+fn uninstall_row(loc: &Locations, row: &Checked) -> Result<(), String> {
+    // The advertised source can change after installation. Only the local
+    // receipt may authorize removal, even from a catalog row.
+    let local = uninstall::local_package(loc, &row.package.id)?;
+    if local.origin != row.package.origin {
+        return Err("Select the installed publisher before uninstalling".into());
+    }
+    uninstall::uninstall(loc, &local)
 }
 fn install_keys(
     loc: &Locations,
@@ -290,7 +299,9 @@ fn select_installed(
 ) -> Result<String, String> {
     let package = uninstall::local_package(loc, id)?;
     let key = package.key();
-    rows.retain(|row| row.package.key() != key);
+    if rows.iter().any(|row| row.package.key() == key) {
+        return Ok(key);
+    }
     rows.push(Checked {
         installed: package.version.to_string(),
         status: "Installed locally".into(),

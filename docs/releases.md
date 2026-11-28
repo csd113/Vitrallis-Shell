@@ -1,5 +1,18 @@
 # Release validation and assets
 
+## 1.0.6 — App Center fixes
+
+- Older PocketCHIP Places installs can update from App Center to the official
+  Vitrallis-Apps package. The update keeps the existing app data.
+- App Center uses the installed receipt when removing an app, even if its
+  catalog source has moved.
+- Unrelated Linux login services no longer block native app installs, updates
+  or removal. App Center still refuses to modify an app if it cannot safely
+  tell whether that app is running.
+
+The update bundle and system requirements are unchanged. This release retains
+Arti 2.7.0 and the [three dependency advisories reported in 1.0.5](#compatibility-and-security).
+
 ## 1.0.5 — release candidate
 
 - Files can cancel copies and move regular files across filesystems without

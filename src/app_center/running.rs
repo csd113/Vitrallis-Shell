@@ -161,19 +161,27 @@ fn linux_identity(
     if python_only && !python_target(entry, &args)? {
         return Ok(None);
     }
-    let executable = std::fs::read_link(path.join("exe")).map_err(|error| {
-        if error.kind() == std::io::ErrorKind::PermissionDenied {
-            std::io::Error::new(
+    let executable = match std::fs::read_link(path.join("exe")) {
+        Ok(executable) => executable,
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            if !python_only && different_system_command(entry, &path, &args)? {
+                if initial_start != linux_start(&path)? {
+                    return Err(std::io::Error::other(
+                        "Process changed during identity inspection; retry",
+                    ));
+                }
+                return Ok(None);
+            }
+            return Err(std::io::Error::new(
                 error.kind(),
                 format!(
                     "Read executable link {}: {error}",
                     path.join("exe").display()
                 ),
-            )
-        } else {
-            error
+            ));
         }
-    })?;
+        Err(error) => return Err(error),
+    };
     if python_only && !executable.to_str().is_some_and(python) {
         return Err(std::io::Error::other(
             "Cannot verify Python interpreter identity; close the app manually",
@@ -191,6 +199,58 @@ fn linux_identity(
         pid,
         start: initial_start,
     }))
+}
+
+/// An unreadable exe is normal for some same-user system services. Exclude
+/// only a distinct system command or a recognizable login helper with its
+/// expected parent. These are exclusion hints only: a possible app match
+/// still needs the exact executable and start identity.
+#[cfg(target_os = "linux")]
+fn different_system_command(entry: &Path, process: &Path, args: &[&[u8]]) -> std::io::Result<bool> {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let (Some(program), Some(entry_name)) = (args.first(), entry.file_name()) else {
+        return Ok(false);
+    };
+    let command = Path::new(OsStr::from_bytes(program));
+    if args
+        .iter()
+        .any(|arg| Path::new(OsStr::from_bytes(arg)).file_name() == Some(entry_name))
+    {
+        return Ok(false);
+    }
+    let comm_bytes = proc_read(&process.join("comm"), 64)?;
+    let comm = comm_bytes.strip_suffix(b"\n").unwrap_or(&comm_bytes);
+    let app_name = entry_name.as_bytes();
+    if matches_comm(app_name, comm) {
+        return Ok(false);
+    }
+    if !command.is_absolute() {
+        return login_helper(process, program, comm);
+    }
+    let Some(name) = command.file_name() else {
+        return Ok(false);
+    };
+    let expected = name.as_bytes();
+    if !matches_comm(expected, comm) {
+        return Ok(false);
+    }
+    let Ok(system_path) = command.canonicalize() else {
+        return Ok(false);
+    };
+    if !system_path.starts_with("/usr") {
+        return Ok(false);
+    }
+    let Ok(system_file) = std::fs::metadata(system_path) else {
+        return Ok(false);
+    };
+    if !system_file.is_file() || system_file.uid() != 0 || system_file.mode() & 0o022 != 0 {
+        return Ok(false);
+    }
+    match std::fs::metadata(entry) {
+        Ok(app) => Ok((app.dev(), app.ino()) != (system_file.dev(), system_file.ino())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(error) => Err(error),
+    }
 }
 #[cfg(target_os = "linux")]
 fn python_target(entry: &Path, args: &[&[u8]]) -> std::io::Result<bool> {
@@ -219,12 +279,51 @@ fn python_target(entry: &Path, args: &[&[u8]]) -> std::io::Result<bool> {
 }
 
 #[cfg(target_os = "linux")]
+fn matches_comm(name: &[u8], comm: &[u8]) -> bool {
+    // Linux stores at most 15 bytes of a command name in task comm.
+    comm.len() == name.len().min(15) && name.starts_with(comm)
+}
+
+#[cfg(target_os = "linux")]
+fn login_helper(process: &Path, program: &[u8], comm: &[u8]) -> std::io::Result<bool> {
+    let pam = comm == b"(sd-pam)" && program == comm;
+    let ssh = matches!(comm, b"sshd" | b"sshd-session")
+        && program
+            .strip_prefix(comm)
+            .is_some_and(|suffix| suffix.starts_with(b": "));
+    if !pam && !ssh {
+        return Ok(false);
+    }
+    let Some(proc_root) = process.parent() else {
+        return Ok(false);
+    };
+    let parent = proc_root.join(linux_stat_field(process, 1)?);
+    let parent_comm = proc_read(&parent.join("comm"), 64)?;
+    let parent_cmdline = proc_read(&parent.join("cmdline"), 64 * 1024)?;
+    if pam {
+        return Ok(parent_comm == b"systemd\n"
+            && (parent_cmdline.starts_with(b"/usr/lib/systemd/systemd\0--user\0")
+                || parent_cmdline.starts_with(b"/lib/systemd/systemd\0--user\0")));
+    }
+    Ok(std::fs::metadata(parent)?.uid() == 0
+        && (parent_comm == b"sshd\n" || parent_comm == b"sshd-session\n")
+        && parent_cmdline
+            .split(|byte| *byte == 0)
+            .next()
+            .is_some_and(|title| title.ends_with(b" [priv]")))
+}
+
+#[cfg(target_os = "linux")]
 fn linux_start(path: &Path) -> std::io::Result<String> {
+    linux_stat_field(path, 19)
+}
+#[cfg(target_os = "linux")]
+fn linux_stat_field(path: &Path, index: usize) -> std::io::Result<String> {
     let bytes = proc_read(&path.join("stat"), 16 * 1024)?;
     let record = std::str::from_utf8(&bytes).map_err(std::io::Error::other)?;
     record
         .rsplit_once(')')
-        .and_then(|(_, fields)| fields.split_whitespace().nth(19))
+        .and_then(|(_, fields)| fields.split_whitespace().nth(index))
         .filter(|start| start.parse::<u64>().is_ok())
         .map(str::to_owned)
         .ok_or_else(|| std::io::Error::other("Invalid process identity"))
@@ -359,6 +458,64 @@ fn script_argument<'a>(args: &[&'a str]) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unreadable_exe_can_exclude_a_distinct_system_command_only() -> Result<(), String> {
+        let scratch = crate::test_support::Scratch::new().map_err(|error| error.to_string())?;
+        let process = &scratch.0;
+        let app = process.join("app");
+        let differs = |args: &[&[u8]]| {
+            different_system_command(&app, process, args).map_err(|error| error.to_string())
+        };
+        std::fs::write(process.join("comm"), b"sleep\n").map_err(|error| error.to_string())?;
+        assert!(differs(&[b"/usr/bin/sleep", b"80"])?);
+        assert!(!differs(&[b"sleep", b"80"])?);
+        assert!(!differs(&[
+            b"/usr/bin/sleep",
+            app.as_os_str().as_encoded_bytes()
+        ])?);
+        assert!(!differs(&[app.as_os_str().as_encoded_bytes()])?);
+        let same_inode =
+            different_system_command(Path::new("/bin/sleep"), process, &[b"/usr/bin/sleep"]);
+        assert!(!same_inode.map_err(|error| error.to_string())?);
+        std::fs::write(process.join("comm"), b"app\n").map_err(|error| error.to_string())?;
+        assert!(!differs(&[b"/usr/bin/sleep", b"80"])?);
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pam_process_title_needs_the_user_service_parent() -> Result<(), String> {
+        let scratch = crate::test_support::Scratch::new().map_err(|error| error.to_string())?;
+        let parent = scratch.0.join("606");
+        let process = scratch.0.join("612");
+        for path in [&parent, &process] {
+            std::fs::create_dir(path).map_err(|error| error.to_string())?;
+        }
+        let write = |path: &Path, contents: &[u8]| {
+            std::fs::write(path, contents).map_err(|error| error.to_string())
+        };
+        write(&process.join("comm"), b"(sd-pam)\n")?;
+        write(&process.join("stat"), b"612 ((sd-pam)) S 606")?;
+        write(&parent.join("comm"), b"systemd\n")?;
+        write(
+            &parent.join("cmdline"),
+            b"/usr/lib/systemd/systemd\0--user\0",
+        )?;
+        let app = scratch.0.join("app");
+        let classify = |args: &[&[u8]]| {
+            different_system_command(&app, &process, args).map_err(|error| error.to_string())
+        };
+        assert!(classify(&[b"(sd-pam)"])?);
+        assert!(!classify(&[b"(sd-pam)", b"/path/to/app"])?);
+        write(
+            &parent.join("cmdline"),
+            b"/usr/lib/systemd/systemd\0--system\0",
+        )?;
+        assert!(!classify(&[b"(sd-pam)"])?);
+        Ok(())
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn disappeared_processes_do_not_hide_other_scan_errors() -> Result<(), String> {

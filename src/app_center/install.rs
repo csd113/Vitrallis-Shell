@@ -36,14 +36,10 @@ pub fn check(loc: &Locations, p: Package) -> Result<Checked, String> {
     let installed = label(loc, &p)?;
     let saved = receipt(&root)?;
     let mut ready = true;
+    let mut source_move = false;
     if let Some(r) = &saved {
-        if metadata::field(r, "origin")?.as_str() != Some(p.origin.as_str())
-            || metadata::field(r, "repository")?.as_str() != Some(p.repository.as_str())
-            || metadata::field(r, "id")?.as_str() != Some(p.id.as_str())
-        {
-            return Err("Installed origin differs; refusing publisher/source switch".into());
-        }
-        let local = metadata::version(metadata::text(metadata::field(r, "version")?, 32)?)?;
+        let local = installed_version(r)?;
+        source_move = check_source(&p, r, &local)?;
         if local > p.version {
             return Err("Installed version is newer; downgrade blocked".into());
         }
@@ -91,6 +87,8 @@ pub fn check(loc: &Locations, p: Package) -> Result<Checked, String> {
         "up to date"
     } else if installed == "not installed" {
         "ready to install"
+    } else if source_move {
+        "Update moves Places to the official Vitrallis-Apps source. Data is kept."
     } else {
         "update / repair available"
     }
@@ -101,6 +99,37 @@ pub fn check(loc: &Locations, p: Package) -> Result<Checked, String> {
         status,
         ready,
     })
+}
+
+fn installed_version(receipt: &Value) -> Result<metadata::Version, String> {
+    metadata::version(metadata::text(metadata::field(receipt, "version")?, 32)?)
+}
+
+/// The official catalog moved the handheld Places package into its own
+/// repository. Recognize that one direction only, not catalog-asserted
+/// publisher switches in general. The normal inventory, local edit and
+/// transaction checks still apply and write the new receipt only on commit.
+fn check_source(p: &Package, receipt: &Value, local: &metadata::Version) -> Result<bool, String> {
+    if metadata::field(receipt, "origin")?.as_str() == Some(p.origin.as_str())
+        && metadata::field(receipt, "id")?.as_str() == Some(p.id.as_str())
+    {
+        let previous = metadata::field(receipt, "repository")?.as_str();
+        if previous == Some(p.repository.as_str()) {
+            return Ok(false);
+        }
+        if p.origin.as_str() == super::sources::DEFAULT
+            && p.repository == p.origin
+            && p.id == "io.vitrallis.liminalrust"
+            && previous == Some("csd113/places")
+            && p.directory == "apps/places-pocketchip"
+            && matches!(&p.runtime, metadata::RuntimeKind::Rust(targets) if targets.contains_key("armv7-unknown-linux-gnueabihf"))
+            && *local < metadata::version("0.12.0")?
+            && p.version >= metadata::version("0.12.0")?
+        {
+            return Ok(true);
+        }
+    }
+    Err("Installed origin differs; refusing publisher/source switch".into())
 }
 
 fn validate_paths(p: &Package) -> Result<(), String> {
@@ -360,13 +389,8 @@ const fn remove_module_cache(_root: &Path, _parent: &Path, _stem: &str) -> Resul
 }
 fn protect(p: &Package, root: &Path, files: &Files, receipt: Option<&Value>) -> Result<(), String> {
     if let Some(r) = receipt {
-        if metadata::field(r, "origin")?.as_str() != Some(p.origin.as_str())
-            || metadata::field(r, "repository")?.as_str() != Some(p.repository.as_str())
-            || metadata::field(r, "id")?.as_str() != Some(p.id.as_str())
-        {
-            return Err("Installed origin differs; refusing publisher/source switch".into());
-        }
-        let local = metadata::version(metadata::text(metadata::field(r, "version")?, 32)?)?;
+        let local = installed_version(r)?;
+        let _source_move = check_source(p, r, &local)?;
         if local > p.version {
             return Err("Installed version is newer; downgrade blocked".into());
         }
