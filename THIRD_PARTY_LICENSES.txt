@@ -233,6 +233,11 @@ limitations under the License.
 ========================================================================
 Text ID: 23f18e03dc49df91
 Sources:
+anyhow 1.0.105/LICENSE-MIT
+pin-project 1.2.0/LICENSE-MIT
+pin-project-internal 1.2.0/LICENSE-MIT
+pin-project-lite 0.2.19/LICENSE-MIT
+rustix 1.1.6/LICENSE-MIT
 thiserror-impl 2.0.20/LICENSE-MIT
 thiserror 2.0.20/LICENSE-MIT
 syn 3.0.4/LICENSE-MIT
@@ -364,6 +369,11 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: a9040321c3712d8f
 Sources:
+aes 0.9.4/LICENSE-APACHE
+const-oid 0.10.3/LICENSE-APACHE
+der 0.8.3/LICENSE-APACHE
+inout 0.2.6/LICENSE-APACHE
+sha2 0.11.3/LICENSE-APACHE
 keccak 0.2.2/LICENSE-APACHE
 aes 0.9.3/LICENSE-APACHE
 aes 0.9.2/LICENSE-APACHE
@@ -643,6 +653,7 @@ limitations under the License.
 ========================================================================
 Text ID: 25f77efa393854f7
 Sources:
+aes 0.9.4/LICENSE-MIT
 aes 0.9.3/LICENSE-MIT
 aes 0.9.2/LICENSE-MIT
 ========================================================================
@@ -677,6 +688,12 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: 01c266bced4a434d
 Sources:
+byteorder 1.5.1/COPYING
+jiff 0.2.46/COPYING
+jiff 1.1.0/COPYING
+jiff-core 0.1.8/COPYING
+jiff-core 1.1.0/COPYING
+walkdir 2.5.1/COPYING
 aho-corasick 1.1.5/COPYING
 byteorder 1.5.0/COPYING
 memchr 2.8.3/COPYING
@@ -697,6 +714,12 @@ You may use this code under the terms of either license.
 ========================================================================
 Text ID: 0f96a83840e146e4
 Sources:
+byteorder 1.5.1/LICENSE-MIT
+jiff 0.2.46/LICENSE-MIT
+jiff 1.1.0/LICENSE-MIT
+jiff-core 0.1.8/LICENSE-MIT
+jiff-core 1.1.0/LICENSE-MIT
+walkdir 2.5.1/LICENSE-MIT
 aho-corasick 1.1.5/LICENSE-MIT
 byteorder 1.5.0/LICENSE-MIT
 memchr 2.8.3/LICENSE-MIT
@@ -733,6 +756,12 @@ THE SOFTWARE.
 ========================================================================
 Text ID: 7e12e5df4bae12cb
 Sources:
+byteorder 1.5.1/UNLICENSE
+jiff 0.2.46/UNLICENSE
+jiff 1.1.0/UNLICENSE
+jiff-core 0.1.8/UNLICENSE
+jiff-core 1.1.0/UNLICENSE
+walkdir 2.5.1/UNLICENSE
 aho-corasick 1.1.5/UNLICENSE
 byteorder 1.5.0/UNLICENSE
 memchr 2.8.3/UNLICENSE
@@ -1319,6 +1348,11 @@ trycmd 1.2.1/LICENSE-APACHE
 ========================================================================
 Text ID: 6efb0476a1cc0850
 Sources:
+clap 4.6.10/LICENSE-MIT
+clap_builder 4.6.10/LICENSE-MIT
+clap_derive 4.6.9/LICENSE-MIT
+clap_lex 1.1.2/LICENSE-MIT
+toml_edit 0.25.21+spec-1.1.0/LICENSE-MIT
 clap_builder 4.6.6/LICENSE-MIT
 clap 4.6.6/LICENSE-MIT
 anstream 1.0.0/LICENSE-MIT
@@ -1393,6 +1427,7 @@ SOFTWARE.
 ========================================================================
 Text ID: 62c7a1e35f564068
 Sources:
+anyhow 1.0.105/LICENSE-APACHE
 thiserror-impl 2.0.20/LICENSE-APACHE
 thiserror 2.0.20/LICENSE-APACHE
 syn 3.0.4/LICENSE-APACHE
@@ -1634,6 +1669,25 @@ END OF TERMS AND CONDITIONS
 ========================================================================
 Text ID: a60eea8175145316
 Sources:
+arrayvec 0.7.9/LICENSE-APACHE
+async-compression 0.4.54/LICENSE-APACHE
+bstr 1.14.0/LICENSE-APACHE
+cc 1.12.0/LICENSE-APACHE
+compression-codecs 0.4.49/LICENSE-APACHE
+enumset 1.1.15/LICENSE-APACHE
+enumset_derive 0.15.1/LICENSE-APACHE
+errno 0.3.15/LICENSE-APACHE
+filetime 0.2.30/LICENSE-APACHE
+find-msvc-tools 0.1.16/LICENSE-APACHE
+log 0.4.35/LICENSE-APACHE
+regex 1.13.2/LICENSE-APACHE
+regex-automata 0.4.19/LICENSE-APACHE
+regex-syntax 0.8.12/LICENSE-APACHE
+rustix 1.1.6/LICENSE-APACHE
+rustls 0.23.47/LICENSE-APACHE
+serde_with 3.25.0/LICENSE-APACHE
+serde_with_macros 3.25.0/LICENSE-APACHE
+smallvec 1.16.6/LICENSE-APACHE
 smallvec 1.16.0/LICENSE-APACHE
 serde_with_macros 3.22.0/LICENSE-APACHE
 serde_with 3.22.0/LICENSE-APACHE
@@ -2090,6 +2144,7 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: 4da95ec4ecb65b73
 Sources:
+arrayvec 0.7.9/LICENSE-MIT
 arrayvec 0.7.8/LICENSE-MIT
 ========================================================================
 Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
@@ -2426,6 +2481,8 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: 88d1e3160df48926
 Sources:
+async-compression 0.4.54/LICENSE-MIT
+compression-codecs 0.4.49/LICENSE-MIT
 async-compression 0.4.43/LICENSE-MIT
 compression-codecs 0.4.38/LICENSE-MIT
 compression-core 0.4.32/LICENSE-MIT
@@ -3037,6 +3094,10 @@ SOFTWARE.
 ========================================================================
 Text ID: 6485b8ed310d3f03
 Sources:
+log 0.4.35/LICENSE-MIT
+regex 1.13.2/LICENSE-MIT
+regex-automata 0.4.19/LICENSE-MIT
+regex-syntax 0.8.12/LICENSE-MIT
 regex-automata 0.4.18/LICENSE-MIT
 num-integer 0.1.47/LICENSE-MIT
 log 0.4.34/LICENSE-MIT
@@ -3265,6 +3326,7 @@ SOFTWARE.
 ========================================================================
 Text ID: 68653aaa727a2bfa
 Sources:
+bstr 1.14.0/COPYING
 bstr 1.13.1/COPYING
 bstr 1.13.0/COPYING
 ========================================================================
@@ -3281,6 +3343,7 @@ at your option.
 ========================================================================
 Text ID: 6b7374c39a57e57f
 Sources:
+bstr 1.14.0/LICENSE-MIT
 bstr 1.13.1/LICENSE-MIT
 bstr 1.13.0/LICENSE-MIT
 ========================================================================
@@ -3478,6 +3541,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 ========================================================================
 Text ID: 45f522cacecb1023
 Sources:
+bytes 1.12.2/LICENSE
 bytes 1.12.1/LICENSE
 ========================================================================
 Copyright (c) 2018 Carl Lerche
@@ -3510,6 +3574,9 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: 378f5840b258e277
 Sources:
+cc 1.12.0/LICENSE-MIT
+filetime 0.2.30/LICENSE-MIT
+find-msvc-tools 0.1.16/LICENSE-MIT
 find-msvc-tools 0.1.11/LICENSE-MIT
 cc 1.4.4/LICENSE-MIT
 cc 1.4.0/LICENSE-MIT
@@ -3966,6 +4033,10 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: cfc7749b96f63bd3
 Sources:
+ctutils 0.4.8/LICENSE-APACHE
+utf8_iter 1.1.0/LICENSE-APACHE
+utf_types 1.0.0/LICENSE-APACHE
+zeroize 1.9.2/LICENSE-APACHE
 cmov 0.5.4/LICENSE-APACHE
 ctutils 0.4.2/LICENSE-APACHE
 fixed-capacity-vec 1.0.1/LICENSE-APACHE
@@ -4285,6 +4356,8 @@ THE SOFTWARE.
 ========================================================================
 Text ID: 73b9dc2e79c73089
 Sources:
+const-oid 0.10.3/LICENSE-MIT
+der 0.8.3/LICENSE-MIT
 const-oid 0.10.2/LICENSE-MIT
 cpufeatures 0.3.1/LICENSE-MIT
 der 0.8.2/LICENSE-MIT
@@ -5520,6 +5593,7 @@ limitations under the License.
 ========================================================================
 Text ID: 91585c36e4fb9ab4
 Sources:
+ctutils 0.4.8/LICENSE-MIT
 ctutils 0.4.2/LICENSE-MIT
 ctutils 0.4.6/LICENSE-MIT
 ========================================================================
@@ -6119,6 +6193,7 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: d3174ad63e721d4c
 Sources:
+dirs 7.0.0/LICENSE-APACHE
 directories 6.0.0/LICENSE-APACHE
 dirs 6.0.0/LICENSE-APACHE
 dirs-sys 0.5.0/LICENSE-APACHE
@@ -6328,6 +6403,7 @@ SOFTWARE.
 ========================================================================
 Text ID: 6a2e0ade09a7d5f8
 Sources:
+dirs 7.0.0/LICENSE-MIT
 dirs 6.0.0/LICENSE-MIT
 dirs-sys 0.5.0/LICENSE-MIT
 ========================================================================
@@ -7072,6 +7148,8 @@ SOFTWARE.
 ========================================================================
 Text ID: 7576269ea71f767b
 Sources:
+serde_with 3.25.0/LICENSE-MIT
+serde_with_macros 3.25.0/LICENSE-MIT
 serde_with_macros 3.22.0/LICENSE-MIT
 serde_with 3.22.0/LICENSE-MIT
 either 1.18.0/LICENSE-MIT
@@ -7176,6 +7254,8 @@ SOFTWARE.
 ========================================================================
 Text ID: c87c7f72fd595c10
 Sources:
+enumset 1.1.15/LICENSE-MIT
+enumset_derive 0.15.1/LICENSE-MIT
 enumset 1.1.14/LICENSE-MIT
 enumset_derive 0.15.0/LICENSE-MIT
 ========================================================================
@@ -7243,6 +7323,7 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: 8764a597675778dd
 Sources:
+errno 0.3.15/LICENSE-MIT
 errno 0.3.14/LICENSE-MIT
 ========================================================================
 Copyright (c) 2014 Chris Wong
@@ -7353,6 +7434,9 @@ SOFTWARE.
 ========================================================================
 Text ID: 0d542e0c8804e39a
 Sources:
+pin-project 1.2.0/LICENSE-APACHE
+pin-project-internal 1.2.0/LICENSE-APACHE
+pin-project-lite 0.2.19/LICENSE-APACHE
 fdeflate 0.3.7/LICENSE-APACHE
 miniz_oxide 0.8.9/LICENSE-APACHE.md
 miniz_oxide 0.9.1/LICENSE-APACHE.md
@@ -9842,6 +9926,7 @@ SOFTWARE.
 ========================================================================
 Text ID: 8bb1b50b0e5c9399
 Sources:
+http 1.6.0/LICENSE-APACHE
 http 1.5.0/LICENSE-APACHE
 ========================================================================
                               Apache License
@@ -10050,6 +10135,7 @@ limitations under the License.
 ========================================================================
 Text ID: dc91f8200e4b2a1f
 Sources:
+http 1.6.0/LICENSE-MIT
 http 1.5.0/LICENSE-MIT
 ========================================================================
 Copyright (c) 2017 http-rs authors
@@ -10143,6 +10229,7 @@ THE SOFTWARE.
 ========================================================================
 Text ID: 4d10fe5f3aa176b0
 Sources:
+secmem-proc 0.3.9/LICENSE.APACHE
 httpdate 1.0.3/LICENSE-APACHE
 secmem-proc 0.3.8/LICENSE.APACHE
 ========================================================================
@@ -11035,6 +11122,7 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: a07fcacc3c60de4d
 Sources:
+inout 0.2.6/LICENSE-MIT
 inout 0.2.2/LICENSE-MIT
 inout 0.2.5/LICENSE-MIT
 ========================================================================
@@ -11069,6 +11157,7 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: 87d9feb9238c6bd8
 Sources:
+ipnet 2.12.3/LICENSE-APACHE
 ipnet 2.12.1/LICENSE-APACHE
 ipnet 2.12.2/LICENSE-APACHE
 ========================================================================
@@ -11278,6 +11367,7 @@ ipnet 2.12.2/LICENSE-APACHE
 ========================================================================
 Text ID: 47dc9ff29128ddfb
 Sources:
+ipnet 2.12.3/LICENSE-MIT
 ipnet 2.12.1/LICENSE-MIT
 ipnet 2.12.2/LICENSE-MIT
 ========================================================================
@@ -13855,6 +13945,8 @@ SOFTWARE.
 ========================================================================
 Text ID: c10c1f2733754647
 Sources:
+libsqlite3-sys 0.40.0/LICENSE
+rusqlite 0.42.0/LICENSE
 libsqlite3-sys 0.37.0/LICENSE
 rusqlite 0.39.0/LICENSE
 libsqlite3-sys 0.38.2/LICENSE
@@ -13952,6 +14044,7 @@ at your option.
 ========================================================================
 Text ID: 268872b9816f90fd
 Sources:
+rustix 1.1.6/LICENSE-Apache-2.0_WITH_LLVM-exception
 linux-raw-sys 0.12.1/LICENSE-Apache-2.0_WITH_LLVM-exception
 rustix 1.1.4/LICENSE-Apache-2.0_WITH_LLVM-exception
 wasi 0.11.1+wasi-snapshot-preview1/LICENSE-Apache-2.0_WITH_LLVM-exception
@@ -14732,6 +14825,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 ========================================================================
 Text ID: 07919255c7e04793
 Sources:
+mio 1.2.5/LICENSE
 mio 1.2.2/LICENSE
 mio 1.2.4/LICENSE
 ========================================================================
@@ -15023,6 +15117,7 @@ END OF TERMS AND CONDITIONS
 ========================================================================
 Text ID: e0456cbab4f7b5e7
 Sources:
+notify 8.2.2/LICENSE-CC0
 notify 8.2.0/LICENSE-CC0
 ========================================================================
 Creative Commons CC0 1.0 Universal
@@ -15070,6 +15165,7 @@ For these and/or other purposes and motivations, and without any expectation of 
 ========================================================================
 Text ID: b5b413d7421d728c
 Sources:
+notify-types 2.3.1/LICENSE-APACHE
 notify-types 2.1.0/LICENSE-APACHE
 ========================================================================
                               Apache License
@@ -15278,6 +15374,7 @@ limitations under the License.
 ========================================================================
 Text ID: b63e167d61ced1d8
 Sources:
+notify-types 2.3.1/LICENSE-MIT
 notify-types 2.1.0/LICENSE-MIT
 ========================================================================
 Copyright (c) 2023 Notify Contributors
@@ -17751,6 +17848,7 @@ SOFTWARE.
 ========================================================================
 Text ID: 90eb64f0279b0d94
 Sources:
+rand 0.10.4/COPYRIGHT
 rand 0.10.2/COPYRIGHT
 rand 0.8.7/COPYRIGHT
 rand 0.9.5/COPYRIGHT
@@ -17782,6 +17880,7 @@ published under these same licenses.
 ========================================================================
 Text ID: 35242e7a83f69875
 Sources:
+rand 0.10.4/LICENSE-APACHE
 rand 0.8.8/LICENSE-APACHE
 rand 0.10.2/LICENSE-APACHE
 rand 0.8.7/LICENSE-APACHE
@@ -17973,6 +18072,7 @@ END OF TERMS AND CONDITIONS
 ========================================================================
 Text ID: 209fbbe0ad52d923
 Sources:
+rand 0.10.4/LICENSE-MIT
 rand 0.8.8/LICENSE-MIT
 rand 0.10.2/LICENSE-MIT
 rand 0.8.7/LICENSE-MIT
@@ -18262,6 +18362,7 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: 1c7745cc26c7294b
 Sources:
+rangemap 1.9.0/LICENSE-APACHE
 rangemap 1.8.0/LICENSE-APACHE
 rangemap 1.7.1/LICENSE-APACHE
 ========================================================================
@@ -18461,6 +18562,7 @@ rangemap 1.7.1/LICENSE-APACHE
 ========================================================================
 Text ID: 29a4c3823ee29ee5
 Sources:
+rangemap 1.9.0/LICENSE-MIT
 rangemap 1.8.0/LICENSE-MIT
 rangemap 1.7.1/LICENSE-MIT
 ========================================================================
@@ -19676,6 +19778,7 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: 377c2e7c53250cc5
 Sources:
+rustix 1.1.6/COPYRIGHT
 rustix 1.1.4/COPYRIGHT
 rustix 1.1.5/COPYRIGHT
 ========================================================================
@@ -19713,6 +19816,7 @@ at your option.
 ========================================================================
 Text ID: 7cfafc877eccc46c
 Sources:
+rustls 0.23.47/LICENSE-ISC
 rustls 0.23.45/LICENSE-ISC
 rustls 0.23.43/LICENSE-ISC
 rustls 0.23.46/LICENSE-ISC
@@ -19737,6 +19841,7 @@ THIS SOFTWARE.
 ========================================================================
 Text ID: 709e3175b4212f7b
 Sources:
+rustls 0.23.47/LICENSE-MIT
 rustls 0.23.45/LICENSE-MIT
 rustls 0.23.43/LICENSE-MIT
 rustls 0.23.46/LICENSE-MIT
@@ -19771,6 +19876,7 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: 45fd05c4865e7c35
 Sources:
+rustls-pki-types 1.16.0/LICENSE-APACHE
 rustls-pki-types 1.15.1/LICENSE-APACHE
 ========================================================================
                               Apache License
@@ -19979,6 +20085,7 @@ limitations under the License.
 ========================================================================
 Text ID: 9117d922e6671255
 Sources:
+rustls-pki-types 1.16.0/LICENSE-MIT
 rustls-pki-types 1.15.1/LICENSE-MIT
 ========================================================================
 Copyright (c) 2023 Dirkjan Ochtman <dirkjan@ochtman.nl>
@@ -20011,6 +20118,7 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: 5b698ca13897be3a
 Sources:
+rustls-webpki 0.103.17/LICENSE
 rustls-webpki 0.103.15/LICENSE
 rustls-webpki 0.103.13/LICENSE
 rustls-webpki 0.103.16/LICENSE
@@ -20187,6 +20295,8 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: df7af208e28b219a
 Sources:
+sdl2 0.39.0/LICENSE
+sdl2-sys 0.39.0/../LICENSE at 9db18c80549c7cacf17581c02bfeaf98785afbb6
 sdl2 0.38.0/LICENSE
 sdl2 0.38.1/LICENSE
 sdl2-sys 0.38.1/../LICENSE at 4b633a5ced3231a59557d2f0bbe62048eb3bebd1
@@ -21618,6 +21728,7 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: 0a991983affbf137
 Sources:
+secmem-proc 0.3.9/COPYING
 secmem-proc 0.3.8/COPYING
 ========================================================================
 Copyright (c) 2021-2022 niluxv <niluxv.opensource.C-h2ty6xl@yandex.com>
@@ -21637,6 +21748,7 @@ OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWA
 ========================================================================
 Text ID: 6827f279c9fc79c3
 Sources:
+secmem-proc 0.3.9/LICENSE.MIT
 secmem-proc 0.3.8/LICENSE.MIT
 ========================================================================
 Copyright 2019 niluxv.opensource.C-h2ty6xl@yandex.com
@@ -21758,6 +21870,7 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: 831e0f43ad0bf014
 Sources:
+sha2 0.11.3/LICENSE-MIT
 sha2 0.11.0/LICENSE-MIT
 sha1 0.11.0/LICENSE-MIT
 sha2 0.11.1/LICENSE-MIT
@@ -22313,6 +22426,7 @@ the following restrictions:
 ========================================================================
 Text ID: 0b28172679e0009b
 Sources:
+smallvec 1.16.6/LICENSE-MIT
 smallvec 1.16.0/LICENSE-MIT
 smallvec 1.15.2/LICENSE-MIT
 smallvec 1.16.3/LICENSE-MIT
@@ -24041,6 +24155,7 @@ SOFTWARE.
 ========================================================================
 Text ID: c30152c94a6d75e0
 Sources:
+utf8_iter 1.1.0/COPYRIGHT
 utf8_iter 1.0.4/COPYRIGHT
 ========================================================================
 Copyright Mozilla Foundation
@@ -24090,6 +24205,8 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 ========================================================================
 Text ID: 3fa4ca83dcc92378
 Sources:
+utf8_iter 1.1.0/LICENSE-MIT
+utf_types 1.0.0/LICENSE-MIT
 utf8_iter 1.0.4/LICENSE-MIT
 ========================================================================
 Copyright Mozilla Foundation
@@ -25463,6 +25580,7 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: 9d185ac6703c4b04
 Sources:
+zerocopy 0.8.66/LICENSE-APACHE
 zerocopy 0.8.56/LICENSE-APACHE
 zerocopy 0.8.55/LICENSE-APACHE
 zerocopy 0.8.63/LICENSE-APACHE
@@ -25675,6 +25793,7 @@ zerocopy-derive 0.8.63/LICENSE-APACHE
 ========================================================================
 Text ID: 83c1763356e822ad
 Sources:
+zerocopy 0.8.66/LICENSE-BSD
 zerocopy 0.8.56/LICENSE-BSD
 zerocopy 0.8.55/LICENSE-BSD
 zerocopy 0.8.63/LICENSE-BSD
@@ -25709,6 +25828,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ========================================================================
 Text ID: 1a2f5c12ddc934d5
 Sources:
+zerocopy 0.8.66/LICENSE-MIT
 zerocopy 0.8.56/LICENSE-MIT
 zerocopy 0.8.55/LICENSE-MIT
 zerocopy 0.8.63/LICENSE-MIT
@@ -25745,6 +25865,7 @@ DEALINGS IN THE SOFTWARE.
 ========================================================================
 Text ID: 8c7516d4b27b1e49
 Sources:
+zeroize 1.9.2/LICENSE-MIT
 keccak 0.2.2/LICENSE-MIT
 zeroize 1.9.0/LICENSE-MIT
 zeroize 1.9.1/LICENSE-MIT
@@ -27627,6 +27748,53 @@ SPDX-FileCopyrightText = "The Rust Project Developers (see https://thanks.rust-l
 ========================================================================
 Text ID: e40081d18f17b678
 Sources:
+arti 2.9.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+arti-client 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+caret 0.11.2/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+fs-mistrust 0.16.2/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+fslock-guard 0.9.2/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+futures-copy 0.5.2/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+oneshot-fused-workaround 0.8.2/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+retry-error 0.14.2/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+safelog 0.10.2/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+slotmap-careful 0.9.2/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-async-utils 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-basic-utils 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-bin-common 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-bytes 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-cell 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-cert 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-chanmgr 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-checkable 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-circmgr 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-config 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-config-path 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-config-shared 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-consdiff 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-dirclient 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-dircommon 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-dirmgr 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-error 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-general-addr 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-guardmgr 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-hsclient 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-hscrypto 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-key-forge 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-keymgr 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-linkspec 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-llcrypto 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-log-ratelim 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-memquota 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-memquota-cost 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-netdir 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-netdoc 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-persist 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-proto 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-protover 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-relay-selection 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-rtcompat 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-socksproto 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
+tor-units 0.49.0/LICENSE-MIT at 1feb307b60d84e6e87d5477728d2465b785e2f42
 web-time-compat 0.3.0/LICENSE-MIT at ce8bc6e0998bd5a4efdf06dd62dce53c98ea1087
 tor-units 0.47.0/LICENSE-MIT at ce8bc6e0998bd5a4efdf06dd62dce53c98ea1087
 tor-socksproto 0.47.0/LICENSE-MIT at ce8bc6e0998bd5a4efdf06dd62dce53c98ea1087
@@ -27857,6 +28025,11 @@ SOFTWARE.
 ========================================================================
 Text ID: 249fdb6694467dd6
 Sources:
+clap 4.6.10/LICENSE-APACHE
+clap_builder 4.6.10/LICENSE-APACHE
+clap_derive 4.6.9/LICENSE-APACHE
+clap_lex 1.1.2/LICENSE-APACHE
+toml_edit 0.25.21+spec-1.1.0/LICENSE-APACHE
 clap 4.6.7/LICENSE-APACHE
 clap_builder 4.6.7/LICENSE-APACHE
 clap_derive 4.6.7/LICENSE-APACHE
@@ -31048,6 +31221,8 @@ THE SOFTWARE.
 ========================================================================
 Text ID: ce4868c8e4ebe47a
 Sources:
+zstd 0.14.5/LICENSE
+zstd-safe 8.4.0/LICENSE
 zstd 0.14.3/LICENSE
 zstd-safe 8.2.0/LICENSE
 zstd-sys 2.1.2+zstd.1.5.7/LICENSE
@@ -31640,3 +31815,91 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+Arti 2.9.0 and Shell workspace dependency texts
+
+========================================================================
+Text ID: 3210be7332b5bdf4
+Sources:
+utf_types 1.0.0/COPYRIGHT
+========================================================================
+Copyright Mozilla Foundation
+
+Licensed under the Apache License (Version 2.0), or the MIT license,
+(the "Licenses") at your option. You may not use this file except in
+compliance with one of the Licenses. You may obtain copies of the
+Licenses at:
+
+   https://www.apache.org/licenses/LICENSE-2.0
+   https://opensource.org/licenses/MIT
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the Licenses is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the Licenses for the specific language governing permissions and
+limitations under the Licenses.
+
+--
+
+Test code is dedicated to the Public Domain when so designated (see
+the individual files for PD/CC0-dedicated sections).
+
+========================================================================
+Text ID: 97f35b302b361680
+Sources:
+sdl2-sys 0.39.0/SDL/LICENSE.txt
+========================================================================
+Copyright (C) 1997-2025 Sam Lantinga <slouken@libsdl.org>
+
+This software is provided 'as-is', without any express or implied
+warranty.  In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgment in the product documentation would be
+   appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+
+========================================================================
+Text ID: 9a4eec2812a40c48
+Sources:
+curve25519-dalek 5.1.0/LICENSE
+========================================================================
+Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
+Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

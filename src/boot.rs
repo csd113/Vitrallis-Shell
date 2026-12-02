@@ -41,7 +41,7 @@ impl<'a> Artwork<'a> {
                 .create_texture_from_surface(surface)
                 .map_err(|e| e.to_string())?;
             texture.set_scale_mode(ScaleMode::Nearest);
-            texture.set_blend_mode(BlendMode::Blend);
+            texture.set_blend_mode(BlendMode::BLEND);
             textures.push(texture);
         }
         Ok(Self { textures })

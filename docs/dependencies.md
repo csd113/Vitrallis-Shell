@@ -100,8 +100,10 @@ The release job starts from `rust:1.100.0-bookworm` and installs and selects
 1.100.1 explicitly. The Debian glibc
 2.36 / SDL2 2.26.5 and ARMv7 hard-float contracts remain unchanged.
 
-The 1.0.5 bridge builds **Arti 2.7.0** from the checksum-pinned publisher archive
-and the separately reviewed [Cargo lock](../scripts/arti-2.7.0.Cargo.lock).
+The bundle builds **Arti 2.9.0** from the checksum-verified publisher archive
+and the [companion Cargo lock](../scripts/arti.Cargo.lock). To refresh dependencies,
+run `cargo update` in the extracted publisher crate, copy the refreshed lock into
+`scripts/arti.Cargo.lock`, and validate both Linux targets and their notices.
 It does not use the unmodified upstream lock. This lets an already-installed
 1.0.4 updater verify the genuine 2.7.0 version and install the bridge. The
 new updater accepts stable Arti 2.x releases from 2.7 when the required proxy

@@ -73,7 +73,7 @@ impl<'a> Screen<'a> {
                 .creator
                 .create_texture_static(PixelFormatEnum::RGBA32, 32, 32)
                 .map_err(|e| e.to_string())?;
-            texture.set_blend_mode(sdl2::render::BlendMode::Blend);
+            texture.set_blend_mode(sdl2::render::BlendMode::BLEND);
             texture.set_scale_mode(sdl2::render::ScaleMode::Nearest);
             texture
                 .update(None, pixels, 32 * 4)

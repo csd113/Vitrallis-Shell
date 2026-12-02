@@ -28,8 +28,8 @@ text or a documented source offer before that binary is cleared.
 - SDL2 is dynamically supplied by the OS through pkg-config, not built with the
   bundled SDL feature. The sdl2-sys crate also carries SDL's zlib terms. Preserve
   those notices if redistributing its sources or a runtime library.
-- Arti **2.7.0** is a separate bundled executable, built by
-  `scripts/build-arti.sh` with the pinned published feature set and the reviewed bridge lock. Its metadata
+- Arti **2.9.0** is a separate bundled executable, built by
+  `scripts/build-arti.sh` with the selected published feature set and a separate Cargo lock. Its metadata
   declares MIT OR Apache-2.0; the MIT text at the exact source revision is
   included, because the registry package omits the top-level license texts.
   The binary links only that pinned feature graph; the conservative inventory

@@ -152,7 +152,7 @@ pub fn progress(
         return Ok(());
     }
     let previous = canvas.blend_mode();
-    canvas.set_blend_mode(sdl2::render::BlendMode::None);
+    canvas.set_blend_mode(sdl2::render::BlendMode::NONE);
     let result = progress_opaque(canvas, bounds, filled, warning);
     canvas.set_blend_mode(previous);
     result
@@ -201,7 +201,7 @@ pub fn slider(
         return Ok(());
     }
     let previous = canvas.blend_mode();
-    canvas.set_blend_mode(sdl2::render::BlendMode::None);
+    canvas.set_blend_mode(sdl2::render::BlendMode::NONE);
     let result = slider_opaque(canvas, bounds, value, focused);
     canvas.set_blend_mode(previous);
     result
@@ -283,9 +283,9 @@ pub(crate) mod tests {
             for warning in [false, true] {
                 canvas.set_draw_color(BACKGROUND);
                 canvas.clear();
-                canvas.set_blend_mode(BlendMode::Add);
+                canvas.set_blend_mode(BlendMode::ADD);
                 progress(canvas, bounds, amount, warning)?;
-                assert_eq!(canvas.blend_mode(), BlendMode::Add);
+                assert_eq!(canvas.blend_mode(), BlendMode::ADD);
                 let pixels = canvas.read_pixels(Rect::new(0, 0, 40, 24), PixelFormatEnum::RGB24)?;
                 let filled = i32::try_from(amount)
                     .unwrap_or(0_i32)
@@ -307,7 +307,7 @@ pub(crate) mod tests {
                 }
             }
         }
-        canvas.set_blend_mode(BlendMode::None);
+        canvas.set_blend_mode(BlendMode::NONE);
         stage_border_geometry(canvas, bounds)?;
         stage_ramp_continuity(canvas)?;
         stage_slider_states(canvas)?;

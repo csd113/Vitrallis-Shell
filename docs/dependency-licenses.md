@@ -11,6 +11,124 @@ The separate [Rust binary runtime inventory](rust-runtime-licenses.md) covers
 the Rust 1.100.1 standard library and compiler intrinsics. Resolve any missing
 notice that applies to a shipped binary before clearing a release.
 
+## Arti 2.9.0 companion and Shell workspace refresh
+
+New versions selected by the ARMv7 and x86-64 Linux normal/build graphs
+are listed below. Entries already inventoried at the same version are unchanged.
+
+| Crate | Version | Cargo license | Text IDs |
+| --- | --- | --- | --- |
+| aes | 0.9.4 | MIT OR Apache-2.0 | 25f77efa393854f7, a9040321c3712d8f |
+| anyhow | 1.0.105 | MIT OR Apache-2.0 | 23f18e03dc49df91, 62c7a1e35f564068 |
+| arrayvec | 0.7.9 | MIT OR Apache-2.0 | 4da95ec4ecb65b73, a60eea8175145316 |
+| arti | 2.9.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| arti-client | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| async-compression | 0.4.54 | MIT OR Apache-2.0 | 88d1e3160df48926, a60eea8175145316 |
+| bstr | 1.14.0 | MIT OR Apache-2.0 | 68653aaa727a2bfa, 6b7374c39a57e57f, a60eea8175145316 |
+| byteorder | 1.5.1 | Unlicense OR MIT | 01c266bced4a434d, 0f96a83840e146e4, 7e12e5df4bae12cb |
+| bytes | 1.12.2 | MIT | 45f522cacecb1023 |
+| caret | 0.11.2 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| cc | 1.12.0 | MIT OR Apache-2.0 | 378f5840b258e277, a60eea8175145316 |
+| clap | 4.6.10 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| clap_builder | 4.6.10 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| clap_derive | 4.6.9 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| clap_lex | 1.1.2 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| compression-codecs | 0.4.49 | MIT OR Apache-2.0 | 88d1e3160df48926, a60eea8175145316 |
+| const-oid | 0.10.3 | Apache-2.0 OR MIT | 73b9dc2e79c73089, a9040321c3712d8f |
+| ctutils | 0.4.8 | Apache-2.0 OR MIT | 91585c36e4fb9ab4, cfc7749b96f63bd3 |
+| curve25519-dalek | 5.1.0 | BSD-3-Clause | 9a4eec2812a40c48 |
+| der | 0.8.3 | Apache-2.0 OR MIT | 73b9dc2e79c73089, a9040321c3712d8f |
+| dirs | 7.0.0 | MIT OR Apache-2.0 | 6a2e0ade09a7d5f8, d3174ad63e721d4c |
+| enumset | 1.1.15 | MIT/Apache-2.0 | a60eea8175145316, c87c7f72fd595c10 |
+| enumset_derive | 0.15.1 | MIT/Apache-2.0 | a60eea8175145316, c87c7f72fd595c10 |
+| errno | 0.3.15 | MIT OR Apache-2.0 | 8764a597675778dd, a60eea8175145316 |
+| filetime | 0.2.30 | MIT/Apache-2.0 | 378f5840b258e277, a60eea8175145316 |
+| find-msvc-tools | 0.1.16 | MIT OR Apache-2.0 | 378f5840b258e277, a60eea8175145316 |
+| fs-mistrust | 0.16.2 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| fslock-guard | 0.9.2 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| futures-copy | 0.5.2 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| http | 1.6.0 | MIT OR Apache-2.0 | 8bb1b50b0e5c9399, dc91f8200e4b2a1f |
+| inout | 0.2.6 | MIT OR Apache-2.0 | a07fcacc3c60de4d, a9040321c3712d8f |
+| ipnet | 2.12.3 | MIT OR Apache-2.0 | 47dc9ff29128ddfb, 87d9feb9238c6bd8 |
+| jiff | 0.2.46 | Unlicense OR MIT | 01c266bced4a434d, 0f96a83840e146e4, 7e12e5df4bae12cb |
+| jiff | 1.1.0 | Unlicense OR MIT | 01c266bced4a434d, 0f96a83840e146e4, 7e12e5df4bae12cb |
+| jiff-core | 0.1.8 | Unlicense OR MIT | 01c266bced4a434d, 0f96a83840e146e4, 7e12e5df4bae12cb |
+| jiff-core | 1.1.0 | Unlicense OR MIT | 01c266bced4a434d, 0f96a83840e146e4, 7e12e5df4bae12cb |
+| libsqlite3-sys | 0.40.0 | MIT | c10c1f2733754647 |
+| log | 0.4.35 | MIT OR Apache-2.0 | 6485b8ed310d3f03, a60eea8175145316 |
+| mio | 1.2.5 | MIT | 07919255c7e04793 |
+| notify | 8.2.2 | CC0-1.0 | e0456cbab4f7b5e7 |
+| notify-types | 2.3.1 | MIT OR Apache-2.0 | b5b413d7421d728c, b63e167d61ced1d8 |
+| oneshot-fused-workaround | 0.8.2 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| pin-project | 1.2.0 | Apache-2.0 OR MIT | 0d542e0c8804e39a, 23f18e03dc49df91 |
+| pin-project-internal | 1.2.0 | Apache-2.0 OR MIT | 0d542e0c8804e39a, 23f18e03dc49df91 |
+| pin-project-lite | 0.2.19 | Apache-2.0 OR MIT | 0d542e0c8804e39a, 23f18e03dc49df91 |
+| rand | 0.10.4 | MIT OR Apache-2.0 | 209fbbe0ad52d923, 35242e7a83f69875, 90eb64f0279b0d94 |
+| rangemap | 1.9.0 | MIT/Apache-2.0 | 1c7745cc26c7294b, 29a4c3823ee29ee5 |
+| regex | 1.13.2 | MIT OR Apache-2.0 | 6485b8ed310d3f03, a60eea8175145316 |
+| regex-automata | 0.4.19 | MIT OR Apache-2.0 | 6485b8ed310d3f03, a60eea8175145316 |
+| regex-syntax | 0.8.12 | MIT OR Apache-2.0 | 6485b8ed310d3f03, a60eea8175145316 |
+| retry-error | 0.14.2 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| rusqlite | 0.42.0 | MIT | c10c1f2733754647 |
+| rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 23f18e03dc49df91, 268872b9816f90fd, 377c2e7c53250cc5, a60eea8175145316 |
+| rustls | 0.23.47 | Apache-2.0 OR ISC OR MIT | 709e3175b4212f7b, 7cfafc877eccc46c, a60eea8175145316 |
+| rustls-pki-types | 1.16.0 | MIT OR Apache-2.0 | 45fd05c4865e7c35, 9117d922e6671255 |
+| rustls-webpki | 0.103.17 | ISC | 5b698ca13897be3a |
+| safelog | 0.10.2 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| sdl2 | 0.39.0 | MIT | df7af208e28b219a |
+| sdl2-sys | 0.39.0 | MIT AND Zlib | 97f35b302b361680, df7af208e28b219a |
+| secmem-proc | 0.3.9 | MIT OR Apache-2.0 | 0a991983affbf137, 4d10fe5f3aa176b0, 6827f279c9fc79c3 |
+| serde_with | 3.25.0 | MIT OR Apache-2.0 | 7576269ea71f767b, a60eea8175145316 |
+| serde_with_macros | 3.25.0 | MIT OR Apache-2.0 | 7576269ea71f767b, a60eea8175145316 |
+| sha2 | 0.11.3 | MIT OR Apache-2.0 | 831e0f43ad0bf014, a9040321c3712d8f |
+| slotmap-careful | 0.9.2 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| smallvec | 1.16.6 | MIT OR Apache-2.0 | 0b28172679e0009b, a60eea8175145316 |
+| toml_edit | 0.25.21+spec-1.1.0 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
+| tor-async-utils | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-basic-utils | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-bin-common | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-bytes | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-cell | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-cert | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-chanmgr | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-checkable | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-circmgr | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-config | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-config-path | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-config-shared | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-consdiff | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-dirclient | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-dircommon | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-dirmgr | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-error | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-general-addr | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-guardmgr | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-hsclient | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-hscrypto | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-key-forge | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-keymgr | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-linkspec | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-llcrypto | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-log-ratelim | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-memquota | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-memquota-cost | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-netdir | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-netdoc | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-persist | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-proto | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-protover | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-relay-selection | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-rtcompat | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-socksproto | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-units | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| utf8_iter | 1.1.0 | Apache-2.0 OR MIT | 3fa4ca83dcc92378, c30152c94a6d75e0, cfc7749b96f63bd3 |
+| utf_types | 1.0.0 | Apache-2.0 OR MIT | 3210be7332b5bdf4, 3fa4ca83dcc92378, cfc7749b96f63bd3 |
+| walkdir | 2.5.1 | Unlicense/MIT | 01c266bced4a434d, 0f96a83840e146e4, 7e12e5df4bae12cb |
+| zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | 1a2f5c12ddc934d5, 83c1763356e822ad, 9d185ac6703c4b04 |
+| zeroize | 1.9.2 | Apache-2.0 OR MIT | 8c7516d4b27b1e49, cfc7749b96f63bd3 |
+| zstd | 0.14.5 | BSD-3-Clause | ce4868c8e4ebe47a |
+| zstd-safe | 8.4.0 | BSD-3-Clause | ce4868c8e4ebe47a |
+
 ## Arti 2.7.0 bridge lock updates
 
 The 1.0.5 release uses the publisher's genuine 2.7.0 source. Unchanged

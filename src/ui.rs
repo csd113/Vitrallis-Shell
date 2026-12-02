@@ -175,7 +175,7 @@ fn fade_boot(
                 .ok_or("boot pitch overflow")?,
         )
         .map_err(|e| e.to_string())?;
-    overlay.set_blend_mode(sdl2::render::BlendMode::Blend);
+    overlay.set_blend_mode(sdl2::render::BlendMode::BLEND);
     for opacity in [224, 192, 160, 128, 96, 64, 32, 0] {
         render(canvas, layout, state, &textures)?;
         overlay.set_alpha_mod(opacity);

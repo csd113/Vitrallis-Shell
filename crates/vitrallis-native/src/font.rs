@@ -88,7 +88,7 @@ impl<'a> Atlas<'a> {
             )
             .map_err(|e| e.to_string())?;
         texture.set_scale_mode(ScaleMode::Nearest);
-        texture.set_blend_mode(BlendMode::Blend);
+        texture.set_blend_mode(BlendMode::BLEND);
         Ok(Self {
             texture,
             color: Color::RGBA(255, 255, 255, 255),
