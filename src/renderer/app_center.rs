@@ -29,29 +29,32 @@ pub fn panel(canvas: &mut Screen, layout: &Layout, center: &Center) -> Result<()
 /// Title, busy progress and the app count, at the top of the screen.
 fn header(canvas: &mut Screen, geometry: &Geometry, center: &Center) -> Result<(), String> {
     let scale = geometry.scale;
-    text(
-        canvas,
-        center.title(),
-        Rect {
-            x: geometry.title.x.saturating_add(6_i32.saturating_mul(scale)),
-            w: geometry
-                .title
-                .w
-                .saturating_sub(12_i32.saturating_mul(scale)),
-            h: geometry.title.h,
-            ..geometry.title
-        },
-        scale,
-        theme::ACCENT,
-    )?;
+    let gap = 6_i32.saturating_mul(scale);
     let count = match center.targets_count() {
         0 => String::new(),
         count => format!("{count} apps"),
     };
+    let count_width = i32::try_from(count.chars().count())
+        .unwrap_or(0_i32)
+        .saturating_mul(advance(scale));
+    let reserve = if count.is_empty() {
+        gap
+    } else {
+        count_width.saturating_add(gap.saturating_mul(2))
+    };
+    let title = geometry.title;
+    text(
+        canvas,
+        center.title(),
+        Rect {
+            x: title.x.saturating_add(reserve),
+            w: title.w.saturating_sub(reserve.saturating_mul(2)),
+            ..title
+        },
+        scale,
+        theme::ACCENT,
+    )?;
     if !count.is_empty() {
-        let width = i32::try_from(count.chars().count())
-            .unwrap_or(0_i32)
-            .saturating_mul(advance(scale));
         text(
             canvas,
             &count,
@@ -60,9 +63,9 @@ fn header(canvas: &mut Screen, geometry: &Geometry, center: &Center) -> Result<(
                     .title
                     .x
                     .saturating_add(geometry.title.w)
-                    .saturating_sub(width)
-                    .saturating_sub(6_i32.saturating_mul(scale)),
-                w: width,
+                    .saturating_sub(count_width)
+                    .saturating_sub(gap),
+                w: count_width,
                 h: geometry.title.h,
                 ..geometry.title
             },

@@ -344,17 +344,20 @@ impl<'a> Ui<'a> {
         for (index, label) in labels.iter().enumerate() {
             let rect = self.button_rect(index, labels.len());
             theme::card(&mut self.canvas, rect, focus == Some(index))?;
+            let width = i32::try_from(rect.width()).unwrap_or(0_i32);
+            let height = i32::try_from(rect.height()).unwrap_or(0_i32);
+            let label_width = width.saturating_sub(2);
+            let columns = label.chars().count().min(self.columns(label_width));
+            let text_width = i32::try_from(columns)
+                .unwrap_or(0_i32)
+                .saturating_mul(self.cell());
             self.text(
                 label,
-                rect.x().saturating_add(6),
-                rect.y().saturating_add(
-                    self.footer_height()
-                        .saturating_sub(8_i32.saturating_mul(self.scale))
-                        / 2_i32,
-                ),
-                i32::try_from(rect.width())
-                    .unwrap_or(0_i32)
-                    .saturating_sub(12),
+                rect.x()
+                    .saturating_add(width.saturating_sub(text_width) / 2),
+                rect.y()
+                    .saturating_add(height.saturating_sub(self.cell()) / 2),
+                label_width,
                 if focus == Some(index) { ACCENT } else { TEXT },
             )?;
         }

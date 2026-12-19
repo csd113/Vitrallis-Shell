@@ -22,8 +22,9 @@ impl PanelLayout {
             x: layout
                 .footer
                 .x
-                .saturating_add(index.saturating_mul(layout.footer.w) / 4_i32),
-            w: layout.footer.w / 4_i32,
+                .saturating_add(index.saturating_mul(layout.footer.w) / 4_i32)
+                .saturating_add(2_i32),
+            w: (layout.footer.w / 4_i32).saturating_sub(4_i32),
             ..layout.footer
         })
     }

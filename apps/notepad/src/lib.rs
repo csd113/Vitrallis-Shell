@@ -9,6 +9,7 @@ use vitrallis_native::{
     ui::{self, Input, Options, Ui, tail},
 };
 const BUTTONS: [&str; 6] = ["New", "Open", "Save", "Save as", "Find", "Close"];
+const COMPACT_BUTTONS: [&str; 6] = ["New", "Open", "Save", "SaveAs", "Find", "Close"];
 
 fn save_failure(error: &std::io::Error) -> String {
     eprintln!("level=warn event=notepad_save error={error:?}");
@@ -127,33 +128,40 @@ impl Editor {
     }
     /// Editor rows that fit between the single-line header and the status/buttons.
     fn rows(ui: &Ui) -> usize {
-        ui.rows(ui.header_height().saturating_add(ui.line()))
-            .saturating_sub(2)
-            .max(1)
+        ui.rows(Self::editor_top(ui)).saturating_sub(1).max(1)
+    }
+
+    const fn editor_top(ui: &Ui) -> i32 {
+        ui.line().saturating_mul(2)
+    }
+
+    const fn gutter(ui: &Ui) -> i32 {
+        ui.scale.saturating_mul(4)
     }
 
     fn columns(ui: &Ui) -> usize {
-        usize::try_from(
-            ui.width
-                .saturating_sub(8)
-                .checked_div(ui.cell())
-                .unwrap_or(0_i32),
-        )
-        .unwrap_or(1)
-        .max(1)
+        ui.columns(ui.width.saturating_sub(Self::gutter(ui).saturating_mul(2)))
+            .max(1)
     }
     fn render(&mut self, ui: &mut Ui) -> Result<(), String> {
         self.reveal(ui);
         ui.clear();
         self.header(ui)?;
-        let top = ui.header_height().saturating_add(ui.line());
+        let top = Self::editor_top(ui);
         let rows = Self::rows(ui);
         let columns = Self::columns(ui);
         let selection = self.document.selection();
         self.text_grid(ui, top, rows, columns, &selection)?;
         let (row, column) = self.cursor(ui, top, rows, columns)?;
         self.status(ui, row, column, &selection)?;
-        ui.buttons(&BUTTONS, self.footer)
+        let save_as_width =
+            i32::try_from(ui.button_rect(3, BUTTONS.len()).width()).unwrap_or(0_i32);
+        let labels = if ui.columns(save_as_width.saturating_sub(2)) < "Save as".len() {
+            &COMPACT_BUTTONS
+        } else {
+            &BUTTONS
+        };
+        ui.buttons(labels, self.footer)
     }
 
     /// One-line header: name and path share the row so the editor keeps every
@@ -169,13 +177,25 @@ impl Editor {
         let head_width = i32::try_from(head.chars().count())
             .unwrap_or(0_i32)
             .saturating_mul(ui.cell());
-        ui.text(&head, 0, 0, head_width, ACCENT)?;
+        let gutter = Self::gutter(ui);
+        ui.text(&head, gutter, gutter, head_width, ACCENT)?;
         let path_columns = Self::columns(ui).saturating_sub(head.chars().count().saturating_add(1));
         let shown = tail(&path, path_columns);
-        let path_x = head_width.saturating_add(ui.cell());
-        ui.text(&shown, path_x, 0, ui.width.saturating_sub(path_x), MUTED)?;
+        let path_x = gutter.saturating_add(head_width).saturating_add(ui.cell());
+        ui.text(
+            &shown,
+            path_x,
+            gutter,
+            ui.width.saturating_sub(path_x).saturating_sub(gutter),
+            MUTED,
+        )?;
         ui.fill(
-            Rect::new(0, ui.line(), ui.width.unsigned_abs(), 1),
+            Rect::new(
+                0,
+                ui.line().saturating_add(gutter),
+                ui.width.unsigned_abs(),
+                1,
+            ),
             vitrallis_native::theme::BORDER,
         )
     }
@@ -204,7 +224,8 @@ impl Editor {
             {
                 let x = i32::try_from(column.saturating_sub(self.left))
                     .unwrap_or(0_i32)
-                    .saturating_mul(ui.cell());
+                    .saturating_mul(ui.cell())
+                    .saturating_add(Self::gutter(ui));
                 if selection.contains(
                     &(self
                         .document
@@ -233,14 +254,16 @@ impl Editor {
     ) -> Result<(usize, usize), String> {
         let row = self.document.row();
         let column = self.document.column();
-        if row >= self.top
+        if self.footer.is_none()
+            && row >= self.top
             && row < self.top.saturating_add(rows)
             && column >= self.left
             && column < self.left.saturating_add(columns)
         {
             let x = i32::try_from(column.saturating_sub(self.left))
                 .unwrap_or(0_i32)
-                .saturating_mul(ui.cell());
+                .saturating_mul(ui.cell())
+                .saturating_add(Self::gutter(ui));
             let y = top.saturating_add(
                 i32::try_from(row.saturating_sub(self.top))
                     .unwrap_or(0_i32)
@@ -288,11 +311,13 @@ impl Editor {
         let state = self.status_text(selection);
         ui.text(
             &status,
-            0,
+            Self::gutter(ui),
             ui.height
                 .saturating_sub(ui.footer_height())
                 .saturating_sub(ui.line()),
-            (ui.width / 2).saturating_sub(ui.cell()),
+            (ui.width / 2)
+                .saturating_sub(ui.cell())
+                .saturating_sub(Self::gutter(ui)),
             MUTED,
         )?;
         ui.text(
@@ -322,7 +347,10 @@ impl Editor {
         if self.document.dirty {
             "Unsaved changes *"
         } else {
-            "Saved"
+            self.document
+                .path
+                .as_ref()
+                .map_or("New document", |_| "Saved")
         }
     }
     fn input(&mut self, ui: &mut Ui, input: Input) -> Result<bool, String> {
@@ -335,12 +363,13 @@ impl Editor {
                 self.document.insert(&text).map_err(|e| e.to_string())
             }
             Input::Click(x, y) => {
-                let top = ui.header_height().saturating_add(ui.line());
+                let top = Self::editor_top(ui);
                 if y >= top
-                    && y < ui
-                        .height
-                        .saturating_sub(ui.footer_height())
-                        .saturating_sub(ui.line())
+                    && y < top.saturating_add(
+                        i32::try_from(Self::rows(ui))
+                            .unwrap_or(0_i32)
+                            .saturating_mul(ui.line()),
+                    )
                 {
                     let row = self.top.saturating_add(
                         usize::try_from(
@@ -352,8 +381,13 @@ impl Editor {
                         .unwrap_or(0),
                     );
                     let col = self.left.saturating_add(
-                        usize::try_from(x.max(0_i32).checked_div(ui.cell()).unwrap_or(0_i32))
-                            .unwrap_or(0),
+                        usize::try_from(
+                            x.saturating_sub(Self::gutter(ui))
+                                .max(0_i32)
+                                .checked_div(ui.cell())
+                                .unwrap_or(0_i32),
+                        )
+                        .unwrap_or(0),
                     );
                     self.document.anchor = None;
                     self.document.place(row, col);
@@ -362,6 +396,7 @@ impl Editor {
                 Ok(())
             }
             Input::Scroll(y) => {
+                self.footer = None;
                 self.document.vertical(
                     isize::try_from(y)
                         .unwrap_or(0)
@@ -660,13 +695,16 @@ mod tests {
             )?;
             let creator = session.canvas.texture_creator();
             let ui = Ui::new(session, &creator)?;
-            let top = ui.header_height().saturating_add(ui.line());
+            let top = Editor::editor_top(&ui);
             let rows = i32::try_from(Editor::rows(&ui)).unwrap_or(0_i32);
             let status_y = ui
                 .height
                 .saturating_sub(ui.footer_height())
                 .saturating_sub(ui.line());
-            assert!(top >= ui.header_height(), "{size:?}");
+            assert!(
+                top > ui.line() + Editor::gutter(&ui),
+                "{size:?}: the editor reaches the header rule"
+            );
             assert!(
                 top + rows * ui.line() <= status_y,
                 "{size:?}: text rows reach the status line"

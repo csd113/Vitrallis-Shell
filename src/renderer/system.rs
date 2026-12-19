@@ -465,16 +465,11 @@ fn home_panel(canvas: &mut Screen, layout: &Layout, settings: &Settings) -> Resu
         .zip(Settings::home_footer_controls())
         .enumerate()
     {
-        let inset_bounds = Rect {
-            x: bounds.x.saturating_add(2_i32),
-            w: bounds.w.saturating_sub(4_i32),
-            ..bounds
-        };
-        card(canvas, inset_bounds, settings.selected == index)?;
+        card(canvas, bounds, settings.selected == index)?;
         text(
             canvas,
             title,
-            inset_bounds,
+            bounds,
             layout.text_scale,
             if position < 2 {
                 ACCENT

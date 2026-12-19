@@ -656,16 +656,27 @@ fn render_launcher(
     Ok(())
 }
 
-/// Only active launch progress belongs on Home. Idle diagnostics stay in logs
-/// and actionable launch failures retain their dismissible dialog.
+/// Launch progress takes precedence over the page indicator. Idle diagnostics stay in logs.
 fn launcher_status(canvas: &mut Screen, layout: &Layout, state: &Launcher) -> Result<(), String> {
-    if state.phase != crate::launcher::Phase::Launching
-        || !state.status_notice
-        || state.status.is_empty()
-        || state.error.is_some()
-    {
+    if state.error.is_some() {
         return Ok(());
     }
+    let page_label;
+    let (label, ink) = if state.phase == crate::launcher::Phase::Launching
+        && state.status_notice
+        && !state.status.is_empty()
+    {
+        (state.status.as_str(), theme::ACCENT)
+    } else if state.phase == crate::launcher::Phase::Ready && state.page_count() > 1 {
+        let page = state
+            .page_start()
+            .checked_div(layout.tiles.len())
+            .unwrap_or(0);
+        page_label = format!("Page {} of {}", page.saturating_add(1), state.page_count());
+        (page_label.as_str(), theme::MUTED)
+    } else {
+        return Ok(());
+    };
     let right = if state.folder.is_some() {
         layout.folder_back.x
     } else {
@@ -682,13 +693,7 @@ fn launcher_status(canvas: &mut Screen, layout: &Layout, state: &Launcher) -> Re
     if bounds.w <= 0_i32 {
         return Ok(());
     }
-    clipped(
-        canvas,
-        &state.status,
-        bounds,
-        layout.text_scale,
-        theme::ACCENT,
-    )
+    clipped(canvas, label, bounds, layout.text_scale, ink)
 }
 
 /// Left-aligned status text for the launcher footer.

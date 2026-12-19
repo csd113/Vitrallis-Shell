@@ -141,6 +141,7 @@ impl Session {
                 }
             }
             Input::Key(Keycode::F10, m) if ui::shift(m) => self.menu = !self.menu,
+            Input::Key(Keycode::Escape, _) if self.menu => self.menu = false,
             Input::Key(Keycode::PageUp, m) if ui::shift(m) => self.scroll(page_rows),
             Input::Key(Keycode::PageDown, m) if ui::shift(m) => {
                 self.scroll(page_rows.saturating_neg());
@@ -161,6 +162,7 @@ impl Session {
                     .is_some() =>
             {
                 terminal_menu(ui, &mut self.process)?;
+                self.menu = false;
             }
             Input::Key(key, mods) => {
                 if let Some(bytes) = model::key(
@@ -168,15 +170,18 @@ impl Session {
                     mods,
                     self.terminal.parser.screen().application_cursor(),
                 ) {
+                    self.menu = false;
                     self.send(ui, &bytes)?;
                 }
             }
             Input::Text(text) => {
                 if let Some(bytes) = model::text(&text, ui.text_modifiers()) {
+                    self.menu = false;
                     self.send(ui, &bytes)?;
                 }
             }
-            Input::Click(_, _) | Input::Wake | Input::Close | Input::Ignore => {}
+            Input::Click(_, _) => self.menu = false,
+            Input::Wake | Input::Close | Input::Ignore => {}
         }
         Ok(false)
     }
@@ -252,7 +257,7 @@ fn render(ui: &mut Ui, terminal: &Terminal, menu: bool) -> Result<(), String> {
     }
     // The cursor stays unmistakable: a filled block while the prompt is live,
     // drawn only when the viewport itself is at the current output.
-    if !screen.hide_cursor() && screen.scrollback() == 0 {
+    if !menu && !screen.hide_cursor() && screen.scrollback() == 0 {
         let (row, col) = screen.cursor_position();
         let y = i32::from(row).saturating_mul(9_i32).saturating_mul(scale);
         if row < rows.get()
@@ -297,25 +302,50 @@ fn status(ui: &mut Ui, terminal: &Terminal, menu: bool, status_h: i32) -> Result
             vitrallis_native::theme::PANEL
         },
     )?;
+    ui.fill(
+        Rect::new(0, y, ui.width.unsigned_abs(), 1),
+        if menu {
+            vitrallis_native::theme::ACCENT
+        } else {
+            vitrallis_native::theme::BORDER
+        },
+    )?;
+    let start = 4_i32.saturating_mul(scale);
+    let title_width = 9_i32.saturating_mul(ui.cell());
+    let available = ui
+        .width
+        .saturating_sub(title_width)
+        .saturating_sub(start.saturating_mul(2));
     let scrollback = terminal.parser.screen().scrollback();
-    let state = if scrollback > 0 {
-        format!("scrollback {scrollback} / Shift+PageDown")
+    let state = if menu {
+        "Enter: open  Esc: back".into()
+    } else if scrollback > 0 {
+        format!("Scrollback {scrollback}  Shift+PgDn")
+    } else if ui.columns(available) >= 35 {
+        "Shift+F10: menu  Ctrl+Shift+Q: close".into()
     } else {
-        "Shift+F10: menu   Ctrl+Shift+Q: close".into()
+        "Shift+F10: menu".into()
     };
+    let state_width = i32::try_from(state.chars().count().min(ui.columns(available)))
+        .unwrap_or(0_i32)
+        .saturating_mul(ui.cell());
     ui.text(
         "Terminal",
-        5,
+        start,
         y.saturating_add(scale),
-        ui.width / 3,
+        title_width,
         vitrallis_native::theme::ACCENT,
     )?;
     ui.text(
         &state,
-        (ui.width / 3).saturating_add(5),
+        ui.width.saturating_sub(start).saturating_sub(state_width),
         y.saturating_add(scale),
-        ui.width.saturating_sub(10).saturating_sub(ui.width / 3),
-        vitrallis_native::theme::MUTED,
+        state_width,
+        if menu {
+            TEXT
+        } else {
+            vitrallis_native::theme::MUTED
+        },
     )
 }
 fn color(color: vt100::Color, default: Color) -> Color {

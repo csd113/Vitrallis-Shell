@@ -67,12 +67,18 @@ struct Manager {
 impl Manager {
     fn render(&mut self, ui: &mut Ui) -> Result<(), String> {
         ui.clear();
-        let title = format!(
-            "Files   {} / {}{}",
-            self.browser.selected,
-            self.browser.entries.len(),
-            if self.browser.hidden { "   Hidden" } else { "" }
-        );
+        let count = self.browser.entries.len();
+        let position = if self.browser.selected == 0 {
+            format!("{count} items")
+        } else {
+            format!("{} of {count}", self.browser.selected)
+        };
+        let visibility = if self.browser.hidden {
+            "   Hidden shown"
+        } else {
+            ""
+        };
+        let title = format!("Files   {position}{visibility}");
         ui.header_path(&title, &self.browser.path.to_string_lossy())?;
         self.browser.render(
             ui,
@@ -114,20 +120,24 @@ impl Manager {
                 None
             }
             Input::Key(Keycode::PageUp, _) => {
+                self.footer = None;
                 self.browser
                     .move_by(isize::try_from(rows).unwrap_or(1).saturating_neg(), rows);
                 None
             }
             Input::Key(Keycode::PageDown, _) => {
+                self.footer = None;
                 self.browser
                     .move_by(isize::try_from(rows).unwrap_or(1), rows);
                 None
             }
             Input::Key(Keycode::Home, _) => {
+                self.footer = None;
                 self.browser.selected = 0;
                 None
             }
             Input::Key(Keycode::End, _) => {
+                self.footer = None;
                 self.browser.selected = self.browser.entries.len();
                 None
             }
@@ -151,6 +161,7 @@ impl Manager {
             }
             Input::Key(Keycode::M, _) => Some(1),
             Input::Scroll(y) => {
+                self.footer = None;
                 self.browser.move_by(
                     isize::try_from(y)
                         .unwrap_or(0)
@@ -190,11 +201,11 @@ impl Manager {
         if index > self.browser.entries.len() {
             return None;
         }
-        if self.browser.selected == index {
+        let already_focused = self.footer.take().is_none();
+        if self.browser.selected == index && already_focused {
             return Some(0);
         }
         self.browser.selected = index;
-        self.footer = None;
         None
     }
     fn path(&self) -> Result<PathBuf, String> {
