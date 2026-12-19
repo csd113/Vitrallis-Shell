@@ -49,6 +49,9 @@ const BRIGHTNESS: &str = "/sys/class/backlight/backlight/brightness";
 const MAX_BRIGHTNESS: &str = "/sys/class/backlight/backlight/max_brightness";
 
 trait Hardware {
+    fn supervised_power(&self) -> Option<battery::state::Status> {
+        None
+    }
     fn kernel_battery(&self) -> bool {
         false
     }
@@ -61,6 +64,11 @@ trait Hardware {
 }
 struct Native;
 impl Hardware for Native {
+    fn supervised_power(&self) -> Option<battery::state::Status> {
+        // A missing or expired supervisor report means unknown status. Do
+        // not resume direct PMIC access while the supervisor owns sampling.
+        battery::state::trusted_directory().then(|| battery::state::read().unwrap_or_default())
+    }
     fn kernel_battery(&self) -> bool {
         Path::new("/sys/class/power_supply/axp20x-battery").exists()
     }
@@ -281,6 +289,13 @@ fn ip(io: &impl Hardware) -> Option<std::net::Ipv4Addr> {
     })
 }
 fn battery_status(io: &impl Hardware) -> (Option<Percent>, Option<bool>, Option<bool>) {
+    if let Some(status) = io.supervised_power() {
+        return (
+            status.capacity.and_then(|v| Percent::new(v).ok()),
+            status.charging,
+            status.external,
+        );
+    }
     let supplies = io.power_supplies();
     if io.kernel_battery() || !supplies.is_empty() {
         return kernel_power(io, &supplies);
@@ -306,13 +321,13 @@ fn supply_read(io: &impl Hardware, name: &str, property: &str) -> Option<String>
     io.read(&format!("{SUPPLY_ROOT}/{name}/{property}")).ok()
 }
 
-fn external_power(io: &impl Hardware, supplies: &[String]) -> Option<bool> {
+fn external_power(io: &impl Hardware, supplies: &[impl AsRef<str>]) -> Option<bool> {
     let mut seen = false;
     let mut unknown = false;
-    for name in supplies {
-        let kind = supply_read(io, name, "type");
-        let supported = matches!(name.as_str(), "axp20x-ac" | "axp20x-usb")
-            || kind.as_deref().is_some_and(|text| {
+    for supply in supplies {
+        let name = supply.as_ref();
+        let supported = matches!(name, "axp20x-ac" | "axp20x-usb")
+            || supply_read(io, name, "type").is_some_and(|text| {
                 matches!(
                     text.trim(),
                     "Mains" | "USB" | "USB_C" | "USB_PD" | "USB_DCP" | "USB_CDP"
@@ -335,12 +350,11 @@ fn kernel_power(
     io: &impl Hardware,
     supplies: &[String],
 ) -> (Option<Percent>, Option<bool>, Option<bool>) {
-    let sources = if supplies.is_empty() {
-        vec!["axp20x-ac".into(), "axp20x-usb".into()]
+    let power = if supplies.is_empty() {
+        external_power(io, &["axp20x-ac", "axp20x-usb"])
     } else {
-        supplies.to_vec()
+        external_power(io, supplies)
     };
-    let power = external_power(io, &sources);
     let mut batteries = supplies
         .iter()
         .filter(|name| supply_read(io, name, "type").is_some_and(|kind| kind.trim() == "Battery"));
@@ -580,6 +594,8 @@ mod tests {
         assert_eq!(pair(630, 3350, None), Decision::None);
         assert_eq!(pair(660, 3300, Some(false)), Decision::Warn05);
         assert_eq!(pair(690, 3299, Some(true)), Decision::Poweroff);
+        assert_eq!(check(&mut policy, 718, 3299, Some(false)), Decision::None);
+        assert_eq!(check(&mut policy, 720, 3299, None), Decision::None);
         assert_eq!(check(&mut policy, 720, 3299, Some(false)), Decision::None);
         assert_eq!(check(&mut policy, 748, 3400, Some(false)), Decision::None);
         assert_eq!(check(&mut policy, 750, 3200, Some(false)), Decision::None);
@@ -595,6 +611,25 @@ mod tests {
             check(&mut policy, 840, 3299, Some(false)),
             Decision::Warn05AndPoweroff
         );
+        let time = Duration::from_mins(14);
+        let encoded = policy.encode(initial, time);
+        let status = battery::state::parse(&encoded, time);
+        assert_eq!(
+            status.and_then(|s| s.warning),
+            Some(battery::state::Warning::Critical)
+        );
+        assert_eq!(status.and_then(|s| s.external), Some(true));
+        assert_eq!(status.and_then(|s| s.charging), Some(false));
+        assert!(battery::state::parse(&encoded, Duration::from_secs(844)).is_none());
+        assert!(battery::state::parse(&encoded, Duration::from_secs(839)).is_none());
+        for bad in [
+            "840000 101 0 1 -",
+            "840000 - 1 1 low",
+            "840000 20 0 1 invalid",
+            "840000 12 0 1 - extra",
+        ] {
+            assert!(battery::state::parse(bad, time).is_none(), "{bad}");
+        }
     }
 
     struct Fake {
@@ -710,13 +745,23 @@ mod tests {
     }
     #[test]
     fn power_uses_only_fixed_arguments_and_propagates_denial() {
+        use battery::{Decision, dispatch};
+        use std::time::Duration;
         let io = Fake {
             current: "1",
             max: "10",
             writes: RefCell::default(),
             registers: None,
         };
-        assert!(apply(&io, Control::Power(Power::Shutdown)).is_err());
+        let at = Duration::from_secs(30);
+        assert!(dispatch(&io, Decision::Warn05, at, at).is_ok());
+        assert!(dispatch(&io, Decision::Poweroff, at, Duration::from_secs(32)).is_err());
+        assert!(dispatch(&io, Decision::Poweroff, at, Duration::ZERO).is_err());
+        assert!(
+            io.writes.borrow().is_empty(),
+            "stale or warning-only decisions cannot dispatch"
+        );
+        assert!(dispatch(&io, Decision::Poweroff, at, at).is_err());
         assert_eq!(
             io.writes.borrow().first().map(String::as_str),
             Some("systemctl [\"--no-ask-password\", \"poweroff\"]")

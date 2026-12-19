@@ -137,6 +137,10 @@ pub struct Idle {
 }
 
 impl Idle {
+    pub fn awake(&self) -> bool {
+        !self.asleep
+    }
+
     pub fn new(native: bool) -> Result<Self> {
         let setting = if native {
             let home = PathBuf::from(std::env::var_os("HOME").ok_or("missing HOME")?);

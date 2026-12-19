@@ -1,0 +1,30 @@
+[Unit]
+Description=PocketCHIP kernel battery protection
+After=systemd-modules-load.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/usr/libexec/vitrallis-battery --protect-battery
+# Roll back a manual handoff on exit, watchdog failure or sensor loss.
+ExecStopPost=-/usr/bin/systemctl --no-block stop vitrallis-battery-handoff.service
+RuntimeDirectory=vitrallis-battery
+RuntimeDirectoryMode=0755
+UMask=0022
+TimeoutStartSec=15s
+WatchdogSec=12s
+TimeoutStopSec=4s
+Restart=always
+RestartSec=3s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

@@ -1,6 +1,11 @@
 //! Anvil's GBM path reduced to a fixed panel. The display engine owns KMS,
 //! while the Mali render node handles EGL and client DMA-BUF imports.
-use crate::{Result, SIZE, Session, input};
+use crate::{
+    Result, SIZE, Session,
+    battery::{self, Warning},
+    input,
+};
+use font8x8::{BASIC_FONTS, UnicodeFonts};
 use smithay::{
     backend::{
         allocator::{
@@ -11,7 +16,7 @@ use smithay::{
         drm::{DrmDevice, DrmDeviceFd, DrmEvent, GbmBufferedSurface},
         egl::{EGLContext, EGLDisplay},
         renderer::{
-            Bind, Color32F, Frame, ImportDma, Offscreen, Renderer,
+            Bind, Color32F, Frame, ImportDma, ImportMem, Offscreen, Renderer,
             element::{
                 Kind,
                 surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
@@ -31,6 +36,7 @@ use smithay::{
     utils::{DeviceFd, Rectangle, Transform},
     wayland::dmabuf::{DmabufFeedbackBuilder, DmabufState},
 };
+use std::time::Duration;
 use std::{ffi::CStr, fs::File, os::unix::fs::MetadataExt, path::Path, time::Instant};
 
 type Panel = GbmBufferedSurface<GbmAllocator<DrmDeviceFd>, ()>;
@@ -49,6 +55,9 @@ pub struct Screen {
     pub pending: bool,
     pub ready: bool,
     target: Target,
+    warning: Option<Warning>,
+    checked: Option<Instant>,
+    banner: Option<(GlesTexture, Instant)>,
 }
 
 pub fn open_render_node(startup: Instant) -> std::io::Result<(GbmDevice<File>, u128, u128)> {
@@ -110,32 +119,164 @@ impl Screen {
             refresh,
             pending: false,
             ready: !native,
+            warning: None,
+            checked: None,
+            banner: None,
         })
+    }
+
+    // Poll the small boot-scoped status file at most once a second, even
+    // when the foreground app is rendering continuously. Never steal focus.
+    pub fn update_warning(&mut self, awake: bool) -> bool {
+        if !awake
+            || self
+                .checked
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(1))
+        {
+            return false;
+        }
+        self.checked = Some(Instant::now());
+        let warning = battery::read().and_then(|state| state.warning);
+        if warning != self.warning {
+            self.banner = None;
+            if let Some(level) = warning {
+                match upload(&mut self.renderer, level) {
+                    Ok(texture) => self.banner = Some((texture, Instant::now())),
+                    Err(error) => {
+                        eprintln!("event=battery_banner_failed reason={error}");
+                        return true;
+                    }
+                }
+            }
+            self.warning = warning;
+            return true;
+        }
+        if self
+            .banner
+            .as_ref()
+            .is_some_and(|(_, shown)| shown.elapsed() >= Duration::from_secs(12))
+        {
+            self.banner = None;
+            return true;
+        }
+        false
     }
 
     pub fn draw(&mut self, surface: &WlSurface) -> Result<()> {
         let renderer = &mut self.renderer;
+        let banner = self.banner.as_ref().map(|(texture, _)| texture);
         match &mut self.target {
             Target::Headless(texture) => {
                 let mut target = renderer.bind(texture)?;
-                paint(renderer, &mut target, surface)?.wait()?;
+                paint(renderer, &mut target, surface, banner, None)?.wait()?;
             }
             Target::Panel { buffers, .. } => {
                 let (mut buffer, _) = buffers.next_buffer()?;
                 let mut target = renderer.bind(&mut buffer)?;
-                let fence = paint(renderer, &mut target, surface)?;
+                let fence = paint(renderer, &mut target, surface, banner, None)?;
                 buffers.queue_buffer(Some(fence), None, ())?;
                 self.pending = true;
             }
         }
         Ok(())
     }
+
+    // Read back the native GPU result over an actual fullscreen Wayland
+    // surface. This check never binds the physical panel or simulates power.
+    pub fn check_banners(&mut self, surface: &WlSurface) -> Result<()> {
+        let Target::Headless(texture) = &mut self.target else {
+            return Err("overlay check requires headless output".into());
+        };
+        let renderer = &mut self.renderer;
+        let mut capture = |level: Option<Warning>| -> Result<Vec<u8>> {
+            let banner = level.map(|w| upload(renderer, w)).transpose()?;
+            let mut target = renderer.bind(&mut *texture)?;
+            let mut pixels = Vec::new();
+            paint(
+                renderer,
+                &mut target,
+                surface,
+                banner.as_ref(),
+                Some(&mut pixels),
+            )?
+            .wait()?;
+            Ok(pixels)
+        };
+        let original = capture(None)?;
+        for level in [Warning::Low, Warning::Critical] {
+            let pixels = capture(Some(level))?;
+            let expected = banner_pixels(level);
+            // Smithay maps output row zero to GL row zero for normal outputs.
+            let (top, rest) = pixels.split_at(expected.len());
+            // Mali GLES2 linear sampling rounds some glyph edges. Bound
+            // every channel independently and require an exact background.
+            let error = top
+                .iter()
+                .zip(&expected)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .ok_or("empty banner")?;
+            if error > 3 || rest != &original[expected.len()..] {
+                return Err(
+                    format!("{level:?} overlay mismatch, max channel error {error}").into(),
+                );
+            }
+            eprintln!("event=battery_overlay_verified level={level:?} max_channel_error={error}");
+        }
+        if capture(None)? != original {
+            return Err("foreground did not recover after overlay".into());
+        }
+        Ok(())
+    }
+}
+
+const WIDTH: usize = SIZE.0 as usize;
+const HEIGHT: usize = 28;
+
+fn banner_pixels(level: Warning) -> Vec<u8> {
+    let (text, background, ink) = match level {
+        Warning::Low => (
+            "Low battery - plug in now",
+            [255, 205, 75, 255],
+            [32, 23, 0, 255],
+        ),
+        Warning::Critical => ("Critical battery - plug in", [164, 20, 35, 255], [255; 4]),
+    };
+    let mut pixels = background.repeat(WIDTH * HEIGHT);
+    let left = (WIDTH - text.len() * 16) / 2;
+    for (index, c) in text.chars().enumerate() {
+        if let Some(rows) = BASIC_FONTS.get(c) {
+            for (y, row) in rows.iter().enumerate() {
+                for x in 0..8 {
+                    if row & (1 << x) != 0 {
+                        for dy in 0..2 {
+                            let offset = ((6 + y * 2 + dy) * WIDTH + left + index * 16 + x * 2) * 4;
+                            pixels[offset..offset + 4].copy_from_slice(&ink);
+                            pixels[offset + 4..offset + 8].copy_from_slice(&ink);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    pixels
+}
+
+fn upload(renderer: &mut GlesRenderer, level: Warning) -> Result<GlesTexture> {
+    Ok(renderer.import_memory(
+        &banner_pixels(level),
+        Fourcc::Abgr8888,
+        (SIZE.0, HEIGHT as i32).into(),
+        false,
+    )?)
 }
 
 fn paint(
     renderer: &mut GlesRenderer,
     target: &mut GlesTarget<'_>,
     surface: &WlSurface,
+    banner: Option<&GlesTexture>,
+    capture: Option<&mut Vec<u8>>,
 ) -> Result<SyncPoint> {
     let elements: Vec<WaylandSurfaceRenderElement<GlesRenderer>> =
         render_elements_from_surface_tree(renderer, surface, (0, 0), 1.0, 1.0, Kind::Unspecified);
@@ -146,6 +287,39 @@ fn paint(
     let mut frame = renderer.render(target, SIZE.into(), Transform::Normal)?;
     frame.clear(Color32F::BLACK, &damage)?;
     draw_render_elements(&mut frame, 1.0, &elements, &damage)?;
+    if let Some(texture) = banner {
+        frame.render_texture_at(
+            texture,
+            (0, 0).into(),
+            1,
+            1.0,
+            Transform::Normal,
+            &[Rectangle::from_size((SIZE.0, HEIGHT as i32).into())],
+            &[],
+            1.0,
+        )?;
+    }
+    if let Some(pixels) = capture {
+        // The Mali GLES2 driver lacks the pixel pack buffers used by ExportMem.
+        pixels.resize(WIDTH * SIZE.1 as usize * 4, 0);
+        // SAFETY: The headless frame is current. RGBA8 rows are multiples of
+        // eight bytes, tightly packed, and the full output is allocated above.
+        let error = frame.with_context(|gl| unsafe {
+            gl.ReadPixels(
+                0,
+                0,
+                SIZE.0,
+                SIZE.1,
+                ffi::RGBA,
+                ffi::UNSIGNED_BYTE,
+                pixels.as_mut_ptr().cast(),
+            );
+            gl.GetError()
+        })?;
+        if error != ffi::NO_ERROR {
+            return Err(format!("overlay readback failed with GL error {error:#x}").into());
+        }
+    }
     Ok(frame.finish()?)
 }
 

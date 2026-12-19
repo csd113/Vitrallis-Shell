@@ -50,8 +50,9 @@ making a decision. Its clock and warning latches restart with the observer.
 For a supervised comparison on Debian 13.7, first verify the four stock
 timers, their service results, the mount backing `/usr/lib/pocketchip-batt`
 and availability of `pocket-exit-15`, `pocket-exit-5` and `pocket-off`.
-The staged stock image references all three commands but lacks the executables.
-Active timers alone do not establish working protection.
+Both the staged image and the inspected Debian 13.7 unit lacked all three
+commands. The device's stock voltage and charging files were on UBIFS.
+Active timers alone do not establish working warnings or emergency shutdown.
 
 Use only a verified ARM build and matching unit. With an executable `/run`,
 stage the binary at `/run/vitrallis-battery-observe/vitrallis` and the unit at
@@ -64,6 +65,53 @@ restart. Verify charging separately from external power. Never drain the
 cell to test policy. Stop the observer, verify it is inactive, remove only
 those staged files and the empty staging directory, then reload systemd.
 Confirm stock timers and fresh stock readings throughout.
+
+## Native battery protection and rollback
+
+The optional [supervisor](../../../integrations/pocketchip/vitrallis-battery.service)
+and [temporary handoff](../../../integrations/pocketchip/vitrallis-battery-handoff.service)
+are **not installed or started by the installer**. Leave the stock timers
+enabled. Do not attempt a handoff on the inspected image with missing helpers.
+
+The supervisor runs the verified ARM launcher executable as a separate system
+service at `/usr/libexec/vitrallis-battery --protect-battery`. Only use a
+root-owned binary and unit from the same build in trusted system directories.
+Unlike observation, this mode can request a real poweroff. It checks the
+PocketCHIP board identity, executable location, service notification socket
+and runtime directory. It uses the observation policy above, requires a
+known charging state and sends readiness after two consecutive samples.
+Invalid samples or a missed sampling window cause the service to exit.
+Systemd watches the heartbeat and restarts the service with fresh history.
+The supervisor sends the fixed poweroff request directly to systemd, without
+depending on the compositor, launcher, login, or a display variable.
+
+The supervisor atomically publishes status under `/run/vitrallis-battery`.
+The native shell uses this single source while the service owns the directory.
+The shell and Wayland compositor reject malformed, future or four-second-old
+reports. The status file cannot request poweroff. On an awake display the
+compositor draws a 12-second warning over the foreground surface without
+changing input focus. To check both warning levels without changing the
+battery state or taking over the panel, use the matched binaries in a private
+runtime directory and run `vitrallis-wayland --headless --check-battery-overlay`.
+It checks the GPU output over a fullscreen demo, the unaffected pixels and
+the restored app frame. This checks rendering only.
+
+Before any authorized transition, qualify emergency dispatch with a mock
+power target, watchdog recovery, warnings on the physical panel and rollback
+on a separate test system. Verify a working stock fallback, including all
+three helper executables in `/usr/bin`, four enabled and active timers and a
+fresh producer. Use a native-only session. Never stop the producer while
+`pocket-home` or another consumer needs the stock indicator files.
+
+The handoff requires an already running supervisor and greetd, plus a
+root-created `handoff-approved` marker in the supervisor's runtime directory
+after those checks. Starting the handoff stops the four timers for this boot
+only. It does not disable or mask them. Stopping the handoff or losing the
+supervisor requests a fresh stock reading and restarts the timers. Verify
+that all four timers are active and enabled and both stock files are fresh
+before stopping native protection or returning to the stock desktop.
+Remove the approval marker on rollback. A reboot restores the enabled stock
+timers. Do not treat static unit verification as a successful rollback test.
 
 ## Responsiveness and unavailable data
 

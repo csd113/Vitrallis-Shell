@@ -1,5 +1,7 @@
 //! One PocketCHIP panel and one foreground SDL client. Based on Smithay's
 //! Anvil udev backend and minimal example (see LICENSE-Smithay).
+#[path = "../../../../src/platform/linux_handheld/battery/state.rs"]
+mod battery;
 mod display;
 mod input;
 mod protocol;
@@ -37,7 +39,7 @@ const SIZE: (i32, i32) = (480, 272);
 
 fn main() -> Result<()> {
     let startup = Instant::now();
-    let native = match env::args().skip(1).collect::<Vec<_>>().as_slice() {
+    let (native, check_banners) = match env::args().skip(1).collect::<Vec<_>>().as_slice() {
         [mode] if mode == "--version" => {
             let version = include_str!("../../../../Cargo.toml")
                 .split_once("[workspace.package]")
@@ -51,9 +53,16 @@ fn main() -> Result<()> {
             println!("vitrallis-wayland {version}");
             return Ok(());
         }
-        [mode] if mode == "--drm" => true,
-        [mode] if mode == "--headless" => false,
-        _ => return Err("usage: vitrallis-wayland --headless | --drm".into()),
+        [mode] if mode == "--drm" => (true, false),
+        [mode] if mode == "--headless" => (false, false),
+        [mode, check] if mode == "--headless" && check == "--check-battery-overlay" => {
+            (false, true)
+        }
+        _ => {
+            return Err(
+                "usage: vitrallis-wayland --headless [--check-battery-overlay] | --drm".into(),
+            );
+        }
     };
     let runtime = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or("missing XDG_RUNTIME_DIR")?);
     let meta = fs::symlink_metadata(&runtime)?;
@@ -168,6 +177,9 @@ fn main() -> Result<()> {
         launch.arg("--linux-handheld");
     } else {
         launch.args(["--size", "480x272"]);
+        if check_banners {
+            launch.arg("--demo");
+        }
     }
     let mut shell = launch
         .args(["--renderer", "hardware"])
@@ -215,7 +227,18 @@ fn main() -> Result<()> {
                 return Err(error.into());
             }
             server.dispatch_clients(&mut state)?;
+            if native && state.active.is_some() && state.screen.update_warning(state.idle.awake()) {
+                state.dirty = true;
+            }
             state.present(start.elapsed())?;
+            if check_banners {
+                if let Some(surface) = state.active.as_ref() {
+                    return state.screen.check_banners(surface);
+                }
+                if start.elapsed() > Duration::from_secs(45) {
+                    return Err("no fullscreen client for overlay check".into());
+                }
+            }
             server.flush_clients()?;
             if !state.screen.ready && start.elapsed() > Duration::from_secs(20) {
                 return Err("no completed KMS page flip within 20 seconds".into());

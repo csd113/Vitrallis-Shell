@@ -43,6 +43,10 @@ pub fn run() -> Result<(), String> {
     if args == ["--observe-battery"] {
         return platform::linux_handheld::battery::observe();
     }
+    #[cfg(target_os = "linux")]
+    if args == ["--protect-battery"] {
+        return platform::linux_handheld::battery::protect();
+    }
     if args.first().is_some_and(|s| s == "--set-timezone") {
         if args.len() != 2 {
             return Err("Time zone helper requires one zone".into());
