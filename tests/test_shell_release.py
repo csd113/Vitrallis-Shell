@@ -93,6 +93,7 @@ class ShellRelease(unittest.TestCase):
         RELEASE.package(self.binaries, 'armv7-unknown-linux-gnueabihf', arm, 'v1.2.3')
         self.assertEqual(sorted(p.name for p in arm.iterdir()),
                          sorted([*RELEASE.SESSION_HELPERS, *[h + '.sha256' for h in RELEASE.SESSION_HELPERS],
+                                 'bootstrap.sh', 'bootstrap.sh.sha256',
                                  'vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-wayland-v2.vtrbundle',
                                  'vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-wayland-v2.vtrbundle.sha256']))
         for notice in RELEASE.NOTICES:
@@ -207,7 +208,16 @@ class ShellRelease(unittest.TestCase):
             data = (self.output / name).read_bytes()
             self.assertEqual(data, (ROOT / 'integrations/pocketchip' / name).read_bytes())
             self.assertEqual((self.output / (name + '.sha256')).read_text(), hashlib.sha256(data).hexdigest() + '  ' + name + '\n')
-        self.assertEqual(len(list(self.output.iterdir())), 2 + 2 * len(RELEASE.SESSION_HELPERS))
+        installer = self.output / 'bootstrap.sh'
+        script = installer.read_bytes()
+        subprocess.run(['sh', '-n', str(installer)], check=True)
+        self.assertIn(b'/releases/download/v1.2.3/bootstrap.py', script)
+        self.assertIn(b'--release v1.2.3', script)
+        self.assertNotIn(b'raw.githubusercontent.com', script)
+        self.assertIn(hashlib.sha256((self.output / 'bootstrap.py').read_bytes()).hexdigest().encode(), script)
+        self.assertEqual((self.output / 'bootstrap.sh.sha256').read_text(),
+                         hashlib.sha256(script).hexdigest() + '  bootstrap.sh\n')
+        self.assertEqual(len(list(self.output.iterdir())), 4 + 2 * len(RELEASE.SESSION_HELPERS))
 
     def test_arm_soft_float_is_rejected(self):
         self.data = bytearray(84)

@@ -93,6 +93,27 @@ def release_notices():
     return notices
 
 
+def write_release_installer(stage, tag):
+    source = ROOT / 'integrations/pocketchip/bootstrap.sh'
+    if source.is_symlink() or not source.is_file() or not 0 < source.stat().st_size <= 256 * 1024:
+        raise ValueError('Missing or unsafe PocketCHIP bootstrap.sh')
+    script = source.read_bytes()
+    raw_url = b'https://raw.githubusercontent.com/csd113/Vitrallis-Shell/main/integrations/pocketchip/bootstrap.py'
+    release_url = f'https://github.com/csd113/Vitrallis-Shell/releases/download/{tag}/bootstrap.py'.encode()
+    execute = b'python3 -I "$vitrallis_tmp/bootstrap.py"'
+    if script.count(raw_url) != 1 or script.count(execute) != 1:
+        raise ValueError('PocketCHIP bootstrap.sh no longer matches the release installer template')
+    digest = hashlib.sha256((stage / 'bootstrap.py').read_bytes()).hexdigest().encode()
+    verify_and_execute = (
+        b'(cd "$vitrallis_tmp" && printf \'%s  bootstrap.py\\n\' ' + digest +
+        b' | sha256sum -c -) || fail \'Release bootstrap.py checksum mismatch.\'\n' +
+        execute + f' --release {tag}'.encode()
+    )
+    script = script.replace(raw_url, release_url).replace(execute, verify_and_execute)
+    (stage / 'bootstrap.sh').write_bytes(script)
+    (stage / 'bootstrap.sh.sha256').write_text(hashlib.sha256(script).hexdigest() + '  bootstrap.sh\n')
+
+
 def package(directory, target, output, tag, runner=None):
     metadata = json.loads(subprocess.check_output(
         ['cargo', 'metadata', '--no-deps', '--locked', '--format-version', '1'], cwd=ROOT))
@@ -120,6 +141,7 @@ def package(directory, target, output, tag, runner=None):
                 compile(data, str(source), 'exec')
                 (stage / helper).write_bytes(data)
                 (stage / (helper + '.sha256')).write_text(hashlib.sha256(data).hexdigest() + '  ' + helper + '\n')
+            write_release_installer(stage, tag)
         if target == NOTICE_TARGET:
             for filename, data in notices.items():
                 notice = stage / filename

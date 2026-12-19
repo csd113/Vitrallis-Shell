@@ -91,6 +91,14 @@ public installer above tracks main and published releases. It will pick up
 this change when both are available. Remove a previous desktop integration
 with its matching uninstaller before switching.
 
+### Install PocketCHIP Wayland 1.1.0
+
+Once [v1.1.0](https://github.com/csd113/Vitrallis-Shell/releases/tag/v1.1.0) is published, this command installs that exact version instead of tracking main:
+
+```sh
+(set -eu; PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH; umask 077; setup=$(mktemp -d /tmp/vitrallis-entry.XXXXXXXX); trap 'rm -rf "$setup"' 0; trap 'exit 130' 1 2 15; curl -q -fSL --proto '=https' --proto-redir '=https' --max-redirs 5 --connect-timeout 10 --max-time 30 --max-filesize 262144 https://github.com/csd113/Vitrallis-Shell/releases/download/v1.1.0/bootstrap.sh -o "$setup/bootstrap.sh"; sh "$setup/bootstrap.sh")
+```
+
 ## First launch and controls
 
 After setup, save your work and reboot when ready. Startup failure or exit

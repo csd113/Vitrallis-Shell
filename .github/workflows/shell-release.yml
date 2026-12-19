@@ -62,13 +62,18 @@ jobs:
             --bin-dir target/armv7-unknown-linux-gnueabihf/release \
             --target armv7-unknown-linux-gnueabihf --runner /usr/bin/qemu-arm \
             --output target/arm-shell-release --tag "$RELEASE_TAG"
-      - name: Verify release legal notices
+      - name: Verify release notices and PocketCHIP installer
         run: |
           # Notices are staged with the canonical x86_64 payload and are
           # uploaded once so no release asset basename is duplicated.
           for name in LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.txt; do
             test -f "target/shell-release/$name"
           done
+          (
+            cd target/arm-shell-release
+            sh -n bootstrap.sh
+            sha256sum --check bootstrap.sh.sha256 bootstrap.py.sha256
+          )
       - name: Create draft for maintainer review
         env:
           GH_TOKEN: ${{ github.token }}
