@@ -445,7 +445,8 @@ def save_status(extra=None):
 
 GREETD = Path('/etc/greetd/config.toml')
 STOCK = ('/usr/sbin/agreety -c startx', 'startx')
-NATIVE = ('/usr/sbin/agreety -c /bin/sh', 'exec "$HOME/.local/share/vitrallis/launch"')
+# greetd prefixes the configured command with exec before passing it to /bin/sh.
+NATIVE = ('/usr/sbin/agreety -c /bin/sh', '"$HOME/.local/share/vitrallis/launch"')
 
 
 def session_config(username, enable=None):

@@ -36,7 +36,9 @@ class DesktopReadiness(unittest.TestCase):
         m.session_config('chip', True)
         installed = self.config.read_bytes()
         parsed = tomllib.loads(installed.decode())
-        self.assertEqual(parsed['initial_session']['command'], 'exec "$HOME/.local/share/vitrallis/launch"')
+        # Check the complete shell command after greetd adds its own exec.
+        command = 'exec ' + parsed['initial_session']['command']
+        self.assertEqual(command, 'exec "$HOME/.local/share/vitrallis/launch"')
         self.assertEqual(parsed['default_session']['command'], '/usr/sbin/agreety -c /bin/sh')
         m.session_config('chip', True)
         self.assertEqual(self.config.read_bytes(), installed)
