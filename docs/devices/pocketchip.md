@@ -210,6 +210,62 @@ ends the session with an error. Inspect `~/.local/share/vitrallis/session.log`
 and its rotated copy. Look for `event=first_page_flip` to confirm presentation.
 A client frame callback or headless run cannot prove physical presentation.
 
+### Measuring a software reboot
+
+Start a monotonic timer when requesting a normal software reboot. Reconnect
+over USB and follow only the new session's log entries. Wait for launcher
+focus, `event=first_page_flip` and `event=ready`. The first flip can show the
+boot splash. With Terminal selected on the stock layout, press Enter once and
+stop timing at `event=launch_request app=io.vitrallis.terminal`. Confirm the
+Terminal surface gains focus. This gives an upper bound on time to accepted
+input, including observation and input latency.
+
+`event=compositor_startup` reports monotonic millisecond offsets from entry
+to the compositor's main function. Subtract `render_node_ms` from `gbm_ms`
+for Mesa device creation and `xkb_start_ms` from `xkb_ready_ms` for keyboard
+setup. These overlap. `gbm_join_ms` marks when both are available. The EGL,
+GLES, seat and output offsets precede `shell_spawned_ms`. Use process start
+times from `/proc` and `systemd-analyze critical-chain greetd.service` to
+distinguish earlier login work from compositor startup. The log rotates and
+its lines do not independently record wall-clock times.
+
+#### PocketCHIP measurements for [#13](https://github.com/csd113/Vitrallis-Shell/issues/13)
+
+On the same Debian 13 PocketCHIP, two temporary ARMv7 builds used the same
+installed shell, supervisor, nine-item layout, three-second splash, Mali-400
+renderer and disabled GPU tracing. Only the compositor differed. The USB
+observer polled the log every 100 ms during startup and every 50 ms after
+one software Enter. Times below are seconds from the reboot request. Each
+pair of rows used the same method. Two intervening reboots measured startup
+without sending input.
+
+| Run | Focus and first flip | Launcher ready | Accepted Enter | Terminal focused |
+| --- | ---: | ---: | ---: | ---: |
+| Serial 1 | 145.672 | 150.067 | 150.500 | 153.309 |
+| Overlap 1 | 144.146 | 148.421 | 148.878 | 151.729 |
+| Serial 2 | 145.522 | 149.966 | 150.371 | 153.154 |
+| Overlap 2 | 144.909 | 149.189 | 149.610 | 152.450 |
+
+The compositor's own clock measured 21.950, 21.857 and 21.911 seconds
+from entry to shell spawn with serial initialization. Starting GBM alongside
+Wayland and XKB reduced those times to 21.695, 21.653 and 21.720 seconds,
+**217 ms sooner on average**. GBM itself took 16.75–16.94 seconds serially
+and 17.59–17.61 seconds with concurrent work. Starting it earlier saved
+time even though the call took longer. EGL, GLES, seat and panel setup
+stayed on the event thread. The larger difference in end-to-end times
+includes variation before the compositor started.
+
+For example, the first serial run spent about 27.5 seconds between the
+reboot request and the new kernel clock origin. That estimate includes
+shutdown and firmware. The kernel took 9.96 seconds to start userspace.
+The login chain went through D-Bus, NetworkManager and user sessions.
+`greetd` started at 74.02 seconds of kernel uptime, the Python supervisor
+at 90.28, the compositor at 90.90 and the shell at 113.22. The GPU status
+unit ran in parallel from 46.86 to 72.52 seconds. Its duration cannot be
+subtracted from boot time. The earlier tracing-on and tracing-off observations
+(151.234 and 149.380 seconds to accepted input) also spanned a backlight
+installer change and do not isolate a tracing benefit.
+
 ## Installed files and repeat runs
 
 Save and close Vitrallis apps and stop the previous session before reinstalling.

@@ -5,7 +5,9 @@ mod input;
 mod protocol;
 
 use std::{
-    env, fs, io,
+    env,
+    fmt::Write as _,
+    fs, io,
     os::{fd::AsFd, unix::fs::MetadataExt},
     path::PathBuf,
     process::Command,
@@ -34,6 +36,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const SIZE: (i32, i32) = (480, 272);
 
 fn main() -> Result<()> {
+    let startup = Instant::now();
     let native = match env::args().skip(1).collect::<Vec<_>>().as_slice() {
         [mode] if mode == "--version" => {
             let version = include_str!("../../../../Cargo.toml")
@@ -62,6 +65,9 @@ fn main() -> Result<()> {
     {
         return Err("use a private runtime directory as an unprivileged user".into());
     }
+    // GBM loads the Mesa driver from NAND. Overlap that independent work
+    // with Wayland and XKB setup, keeping EGL on the event thread.
+    let render = std::thread::Builder::new().spawn(move || display::open_render_node(startup))?;
     let mut events = EventLoop::<Session>::try_new()?;
     let handle = events.handle();
     let mut server = Display::<Session>::new()?;
@@ -120,6 +126,11 @@ fn main() -> Result<()> {
     let idle = input::Idle::new(native)?;
     let mut seats = SeatState::new();
     let mut seat = seats.new_wl_seat(&dh, "seat0");
+    // Accumulate monotonic offsets in memory. The supervisor opens the
+    // session log for each chunk, so emit one record after spawning the shell.
+    let mut phases = String::with_capacity(256);
+    let mut mark = |phase: &str| write!(phases, " {phase}_ms={}", startup.elapsed().as_millis());
+    mark("xkb_start")?;
     let keyboard = seat.add_keyboard(
         XkbConfig {
             layout: "pocketchip",
@@ -128,9 +139,13 @@ fn main() -> Result<()> {
         400,
         25,
     )?;
+    mark("xkb_ready")?;
     let touch = seat.add_touch();
     let mut dma = DmabufState::new();
-    let screen = display::Screen::new(native, &handle, &dh, &mut dma)?;
+    let (gbm, opened, loaded) = render.join().map_err(|_| "GBM worker failed")??;
+    mark("gbm_join")?;
+    let screen = display::Screen::new(native, &handle, &dh, &mut dma, gbm, &mut mark)?;
+    mark("output_ready")?;
     let output = Output::new(
         "PocketCHIP".into(),
         PhysicalProperties {
@@ -169,6 +184,8 @@ fn main() -> Result<()> {
         .env("SDL_RENDER_DRIVER", "opengles2")
         .env("VITRALLIS_SESSION", "wayland")
         .spawn()?;
+    mark("shell_spawned")?;
+    eprintln!("event=compositor_startup render_node_ms={opened} gbm_ms={loaded}{phases}");
     eprintln!("WAYLAND_DISPLAY={} shell={}", socket.display(), shell.id());
     let mut state = Session {
         compositor: CompositorState::new::<Session>(&dh),

@@ -31,7 +31,7 @@ use smithay::{
     utils::{DeviceFd, Rectangle, Transform},
     wayland::dmabuf::{DmabufFeedbackBuilder, DmabufState},
 };
-use std::{ffi::CStr, fs::File, os::unix::fs::MetadataExt, path::Path};
+use std::{ffi::CStr, fs::File, os::unix::fs::MetadataExt, path::Path, time::Instant};
 
 type Panel = GbmBufferedSurface<GbmAllocator<DrmDeviceFd>, ()>;
 
@@ -51,24 +51,34 @@ pub struct Screen {
     target: Target,
 }
 
+pub fn open_render_node(startup: Instant) -> std::io::Result<(GbmDevice<File>, u128, u128)> {
+    let file = File::options()
+        .read(true)
+        .write(true)
+        .open("/dev/dri/renderD128")?;
+    let opened = startup.elapsed().as_millis();
+    let gbm = GbmDevice::new(file)?;
+    Ok((gbm, opened, startup.elapsed().as_millis()))
+}
+
 impl Screen {
     pub fn new(
         native: bool,
         events: &LoopHandle<'_, Session>,
         dh: &DisplayHandle,
         dma: &mut DmabufState,
+        gbm: GbmDevice<File>,
+        mut mark: impl FnMut(&str) -> std::fmt::Result,
     ) -> Result<Self> {
-        let file = File::options()
-            .read(true)
-            .write(true)
-            .open("/dev/dri/renderD128")?;
-        let device = file.metadata()?.rdev();
-        let gbm = GbmDevice::new(file)?;
+        let device = gbm.metadata()?.rdev();
         // SAFETY: EGL owns this GBM handle and its fd for the display lifetime.
         let display = unsafe { EGLDisplay::new(gbm)? };
+        mark("egl_display")?;
         let context = EGLContext::new(&display)?;
+        mark("egl_context")?;
         // SAFETY: this new GLES2 context belongs exclusively to the event thread.
         let mut renderer = unsafe { GlesRenderer::new(context)? };
+        mark("gles")?;
         renderer.with_context(|gl| {
             for name in [ffi::RENDERER, ffi::VERSION] {
                 // SAFETY: the context is current. GL owns each static C string.
@@ -86,6 +96,7 @@ impl Screen {
         dma.create_global_with_default_feedback::<Session>(dh, &feedback);
         let (target, refresh) = if native {
             let seat = input::open(events)?;
+            mark("seat")?;
             panel(seat, events, &renderer)?
         } else {
             (
