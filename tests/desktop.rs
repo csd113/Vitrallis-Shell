@@ -355,7 +355,11 @@ fn assert_session_catalog(
     command: &mut Command,
     home: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let _session_command = command.env("VITRALLIS_SESSION", "1");
+    let base = home.join(".local/share/vitrallis");
+    secure_directory(&base, 0o755)?;
+    let launcher = base.join("launch");
+    std::fs::write(&launcher, b"")?;
+    let _session_command = command.env("VITRALLIS_SESSION", "wayland");
     let session = listed(command)?;
     assert_eq!(
         (*session.get("apps").ok_or("Missing fixture element")?)
@@ -372,15 +376,12 @@ fn assert_session_catalog(
     );
     assert_eq!(
         catalog_field(&session, "/apps/5/entry")?,
-        "/usr/bin/python3",
-        "session exit uses the supervised Python helper"
+        launcher.to_str().ok_or("Invalid launcher path")?,
+        "session exit uses the installed launcher"
     );
     assert_eq!(
         catalog_field(&session, "/apps/5/args")?,
-        &serde_json::json!([
-            home.join(".local/share/vitrallis/vitrallis-session.py"),
-            "stop"
-        ]),
+        &serde_json::json!(["stop"]),
         "session exit calls the current helper with stop"
     );
     assert_eq!(

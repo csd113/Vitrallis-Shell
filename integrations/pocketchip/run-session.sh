@@ -1,6 +1,5 @@
 #!/bin/sh
-# Run the reversible user session installed by install-session.py.
+# Start from the active local text console, as the installed user.
 set -eu
-: "${DISPLAY:?Run from a terminal in the existing ARMv7 Linux X11 session}"
 : "${HOME:?Expected the normal device user home}"
 exec "$HOME/.local/share/vitrallis/launch" "$@"

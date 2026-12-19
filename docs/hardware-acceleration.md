@@ -136,7 +136,7 @@ Broadcom API, DispmanX or Raspberry Pi OS requirement. The intended Pi path is
 SDL2 with the distro's Mesa vc4 or V3D stack. Distro package names and permissions
 must be checked on the future target. No Raspberry Pi was contacted, emulated as
 a GPU, or physically tested in this phase. Renderer selection uses the supplied
-SDL video subsystem. The [PocketCHIP Wayland prototype](devices/pocketchip.md#experimental-wayland-session)
+SDL video subsystem. The [PocketCHIP Wayland session](devices/pocketchip.md#graphics-runtime-and-diagnostics)
 selects Wayland only for its own clients.
 
 Software/dummy CI, Linux Mesa software testing, macOS accelerated checks, ARM

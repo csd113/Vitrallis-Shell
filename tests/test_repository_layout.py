@@ -56,6 +56,9 @@ class BuildPaths(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), [
             str(self.checkout), str(self.pkgconfig), '1', 'unset',
+            'zigbuild', '--locked', '--manifest-path', 'integrations/pocketchip/wayland/Cargo.toml',
+            '--release', '--target', 'armv7-unknown-linux-gnueabihf.2.36',
+            str(self.checkout), str(self.pkgconfig), '1', 'unset',
             'zigbuild', '--locked', '--workspace', '--all-features', '--release',
             '--target', 'armv7-unknown-linux-gnueabihf.2.36',
         ])

@@ -159,7 +159,7 @@ fn armhf_beta_selects_the_standard_arm_artifact_and_verifies_download()
     let name = arm()?.artifact();
     assert_eq!(
         name,
-        "vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-v2.vtrbundle"
+        "vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-wayland-v2.vtrbundle"
     );
     let mut value = metadata("0.1.0-beta.2")?;
     *value

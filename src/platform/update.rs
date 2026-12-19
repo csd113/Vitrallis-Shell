@@ -79,7 +79,8 @@ impl Target {
         })
     }
     pub fn artifact(self) -> String {
-        format!("vitrallis-{}-glibc2.36-v2.vtrbundle", self.triple)
+        let session = if self.machine == 40 { "-wayland" } else { "" };
+        format!("vitrallis-{}-glibc2.36{session}-v2.vtrbundle", self.triple)
     }
     pub fn verify_header(self, bytes: &[u8]) -> Result<(), String> {
         let invalid = || "Downloaded executable does not match this platform".to_owned();

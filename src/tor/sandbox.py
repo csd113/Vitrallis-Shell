@@ -2,8 +2,8 @@
 
 The namespace has only loopback. A bounded bridge exposes the shared Arti Unix
 socket at the normal TCP endpoint. Direct TCP/UDP/DNS has no route to the host.
-This guards accidental clearnet access, not malicious same-user desktop apps
-(which can already control their shared X11 session).
+This guards accidental clearnet access. Same-user desktop apps still share
+access to the user's files and the session runtime directory.
 """
 import os
 import json

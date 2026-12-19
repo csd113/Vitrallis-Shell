@@ -1,107 +1,57 @@
-"""Opt-in real Awesome/X11 readiness check in the disposable simulator."""
+"""Check the installed login command and recovery without changing a real VT."""
 import importlib.util
 import os
 from pathlib import Path
-import subprocess
 import tempfile
-import time
+import tomllib
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('bootstrap_desktop', ROOT / 'integrations/pocketchip/bootstrap.py')
-b = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(b)
-spec = importlib.util.spec_from_file_location('startup_block', ROOT / 'integrations/pocketchip/uninstall.py')
-u = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(u)
-spec = importlib.util.spec_from_file_location('desktop_installer', ROOT / 'integrations/pocketchip/install-session.py')
+spec = importlib.util.spec_from_file_location('desktop_installer', ROOT / 'integrations/pocketchip/platform-setup.py')
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
-ENABLED = os.environ.get('VITRALLIS_DESKTOP_FIXTURE') == '1' and Path('/.dockerenv').exists()
 
 
-@unittest.skipUnless(ENABLED, 'requires explicit disposable Awesome/X11 simulator')
 class DesktopReadiness(unittest.TestCase):
-    def test_real_awesome_login_replaces_pockethome_once_and_retains_other_startup(self):
-        with tempfile.TemporaryDirectory(prefix='vitrallis-default-desktop-') as temporary:
-            root = Path(temporary)
-            env = dict(os.environ, DISPLAY=':98', HOME=str(root))
-            config = root / m.AWESOME
-            config.parent.mkdir(parents=True)
-            original = Path('/etc/xdg/awesome/rc.lua').read_bytes()
-            config.write_bytes(original + b'\nlocal original = io.open(os.getenv("HOME") .. "/original-started", "w"); original:close()\n'
-                               b'launch_home_screen = function()\n    awful.spawn.with_shell("pocket-home")\nend\nlaunch_home_screen()\n')
-            config.write_bytes(m.startup_config(root)[2])
-            commands = root / 'bin'
-            commands.mkdir()
-            old_home = commands / 'pocket-home'
-            old_home.write_text('#!/bin/sh\nprintf "started\\n" >> "$HOME/pockethome-started"\n')
-            old_home.chmod(0o700)
-            env['PATH'] = str(commands) + ':' + env['PATH']
-            launch = root / '.local/share/vitrallis/launch'
-            launch.parent.mkdir(parents=True)
-            launch.write_text('#!/bin/sh\nprintf "launched\\n" >> "$HOME/default-started"\n')
-            launch.chmod(0o700)
-            subprocess.run(['/usr/bin/awesome', '--check', '--config', str(config)], env=env, check=True, timeout=5)
-            processes = []
-            try:
-                processes.append(subprocess.Popen(['Xvfb', ':98', '-screen', '0', '480x272x24', '-nolisten', 'tcp'],
-                                                  env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-                time.sleep(0.5)
-                processes.append(subprocess.Popen(['/usr/bin/awesome', '--config', str(config)], env=env,
-                                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-                deadline = time.monotonic() + 15
-                while not (root / 'default-started').exists() and time.monotonic() < deadline:
-                    time.sleep(0.1)
-                self.assertTrue((root / 'original-started').exists())
-                self.assertEqual((root / 'default-started').read_text(), 'launched\n')
-                time.sleep(1)
-                self.assertEqual((root / 'default-started').read_text(), 'launched\n')
-                self.assertFalse((root / 'pockethome-started').exists())
-            finally:
-                for process in reversed(processes):
-                    process.terminate()
-                    try:
-                        process.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait(timeout=5)
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix='vitrallis-default-desktop-')
+        self.addCleanup(temp.cleanup)
+        self.config = Path(temp.name) / 'config.toml'
+        self.config.write_text(
+            '# stock login\n[terminal]\nvt = 7\n[default_session]\n'
+            'command = "/usr/sbin/agreety -c startx"\nuser = "_greetd"\n'
+            '[initial_session]\ncommand = "startx"\nuser = "chip"\n')
+        self.addCleanup(patch.stopall)
+        patch.object(m, 'GREETD', self.config).start()
+        patch.object(m, 'safe').start()
+        patch.object(m.pwd, 'getpwnam', return_value=SimpleNamespace(pw_uid=1000)).start()
+        patch.dict(os.environ, SUDO_UID='1000').start()
 
-    def test_real_visible_window_pid_and_parent_are_verified(self):
-        with tempfile.TemporaryDirectory(prefix='vitrallis-desktop-') as temporary:
-            root = Path(temporary)
-            env = dict(os.environ, DISPLAY=':97', XAUTHORITY=str(root / 'Xauthority'), HOME=str(root))
-            for key in ('SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY'):
-                env.pop(key, None)
-            processes = []
-            try:
-                for command in (['Xvfb', ':97', '-screen', '0', '480x272x24', '-nolisten', 'tcp'],
-                                ['awesome', '--config', '/etc/xdg/awesome/rc.lua']):
-                    processes.append(subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-                    time.sleep(0.5)
-                for _ in range(30):
-                    if b.desktop_available(env):
-                        break
-                    time.sleep(0.1)
-                self.assertTrue(b.desktop_available(env))
-                (root / 'current').mkdir()
-                (root / 'current/vitrallis').symlink_to('/usr/bin/xterm')
-                processes.append(subprocess.Popen(['/usr/bin/xterm', '-T', 'Vitrallis'], env=env,
-                                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-                identity = (str(os.getpid()), 'fixture-supervisor')
-                # Container has no systemd user manager. The graphical connection,
-                # window visibility, PID, executable and parent are all real.
-                session = SimpleNamespace(owned_session=lambda script: identity)
-                b.wait_for_desktop(session, root / 'vitrallis-session.py', env, identity)
-            finally:
-                for process in reversed(processes):
-                    process.terminate()
-                    try:
-                        process.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait(timeout=5)
+    def test_login_replaces_stock_command_once_and_restores_original(self):
+        original = self.config.read_bytes()
+        m.session_config('chip')
+        self.assertEqual(self.config.read_bytes(), original)
+        m.session_config('chip', True)
+        installed = self.config.read_bytes()
+        parsed = tomllib.loads(installed.decode())
+        self.assertEqual(parsed['initial_session']['command'], 'exec "$HOME/.local/share/vitrallis/launch"')
+        self.assertEqual(parsed['default_session']['command'], '/usr/sbin/agreety -c /bin/sh')
+        m.session_config('chip', True)
+        self.assertEqual(self.config.read_bytes(), installed)
+        m.session_config('chip', False)
+        self.assertEqual(self.config.read_bytes(), original)
+
+    def test_login_identity_and_commands_are_verified_before_writing(self):
+        with self.assertRaises(ValueError):
+            m.session_config('other', True)
+        self.config.write_text(self.config.read_text().replace('startx', 'custom'))
+        original = self.config.read_bytes()
+        for enable in (True, False):
+            with self.assertRaises(ValueError):
+                m.session_config('chip', enable)
+            self.assertEqual(self.config.read_bytes(), original)
 
 
 if __name__ == '__main__':

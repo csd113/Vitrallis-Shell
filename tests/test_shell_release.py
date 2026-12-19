@@ -33,11 +33,11 @@ class ShellRelease(unittest.TestCase):
         self.version('1.2.3')
 
     def write_binaries(self):
-        for name in RELEASE.BINARIES:
+        for name in RELEASE.ARM_BINARIES:
             (self.binaries / name).write_bytes(self.data)
 
     def version(self, version, arti='2.7.0', proxy_help='Usage: arti proxy [OPTIONS]\n-c, --config <FILE>'):
-        self.check.side_effect = [json.dumps({'packages': [{'name': 'vitrallis-shell', 'version': version}]}).encode()] + [('Arti ' + arti if name == 'arti' else name + ' ' + version) + '\n' for name in RELEASE.BINARIES] + [proxy_help]
+        self.check.side_effect = [json.dumps({'packages': [{'name': 'vitrallis-shell', 'version': version}]}).encode()] + [('Arti ' + arti if name == 'arti' else name + ' ' + version) + '\n' for name in RELEASE.BINARIES] + [proxy_help, 'vitrallis-wayland ' + version + '\n']
 
     def package(self, target='x86_64-unknown-linux-gnu', tag='v1.2.3', runner=None):
         RELEASE.package(self.binaries, target, self.output, tag, runner)
@@ -46,7 +46,7 @@ class ShellRelease(unittest.TestCase):
         payload = (self.output / name).read_bytes()
         self.assertTrue(payload.startswith(RELEASE.MAGIC))
         offset = len(RELEASE.MAGIC)
-        for binary in RELEASE.BINARIES:
+        for binary in (RELEASE.ARM_BINARIES if 'armv7' in name else RELEASE.BINARIES):
             size = struct.unpack_from('<Q', payload, offset)[0]
             digest = payload[offset + 8:offset + 40]
             content = payload[offset + 40:offset + 40 + size]
@@ -93,8 +93,8 @@ class ShellRelease(unittest.TestCase):
         RELEASE.package(self.binaries, 'armv7-unknown-linux-gnueabihf', arm, 'v1.2.3')
         self.assertEqual(sorted(p.name for p in arm.iterdir()),
                          sorted([*RELEASE.SESSION_HELPERS, *[h + '.sha256' for h in RELEASE.SESSION_HELPERS],
-                                 'vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-v2.vtrbundle',
-                                 'vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-v2.vtrbundle.sha256']))
+                                 'vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-wayland-v2.vtrbundle',
+                                 'vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-wayland-v2.vtrbundle.sha256']))
         for notice in RELEASE.NOTICES:
             self.assertFalse((arm / notice).exists())
 
@@ -191,8 +191,10 @@ class ShellRelease(unittest.TestCase):
         self.version('0.1.0-beta.2')
         runner = Path('/local emulator/qemu-arm')
         self.package('armv7-unknown-linux-gnueabihf', 'v0.1.0-beta.2', runner)
-        self.contents('vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-v2.vtrbundle')
-        for i, binary in enumerate(RELEASE.BINARIES, 1):
+        self.contents('vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-wayland-v2.vtrbundle')
+        for i, binary in enumerate(RELEASE.ARM_BINARIES, 1):
+            if binary == 'vitrallis-wayland':
+                i += 1  # Arti proxy help probe
             self.assertEqual(self.check.call_args_list[i].args[0], [str(runner), str((self.binaries / binary).resolve()), '--version'])
 
     def test_arm_release_contains_matching_helpers_and_sidecars(self):

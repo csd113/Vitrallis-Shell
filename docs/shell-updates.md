@@ -61,6 +61,7 @@ An install requires a managed layout owned by the current user:
     vitrallis-notepad
     vitrallis-files
     arti
+    vitrallis-wayland   (ARMv7 only)
   current -> generations/<active-bundle-sha256>
   previous -> generations/<previous-bundle-sha256>
   .vitrallis-update/lock
@@ -70,14 +71,14 @@ An install requires a managed layout owned by the current user:
 no rollback generation and no Restore control.
 
 The running executable must resolve physically inside the active generation.
-All five files must be regular, single-link executables with matching ownership
+All files must be regular, single-link executables with matching ownership
 and safe modes; installation directories and pointers are validated. Read-only
 or administrator-owned installs need the administrator's installation process.
 No privilege escalation or release-provided destination is accepted.
 
 Installer and updater share `.vitrallis-update/lock`. The updater streams the
 bounded download there, verifies whole-bundle SHA-256 and exact length, extracts
-only the five fixed binary names into a private generation, checks each digest
+only the target's fixed binary names into a private generation, checks each digest
 and ELF target, and runs each bounded `--version` probe. The four Vitrallis
 executables must match the release version; Arti must report its independently
 pinned version.
@@ -85,7 +86,7 @@ There are no archive paths, compression, executable install hooks or optional
 missing companion files. Download and temporary generation cleanup runs on
 failure and the next locked attempt after interruption.
 
-Only after all five binaries pass does the updater sync the generation, retain
+Only after all bundled binaries pass does the updater sync the generation, retain
 the previous pointer, and atomically rename the new `current` symlink. A failure
 before this final rename leaves the entire active build unchanged. A sync failure
 after the rename is explicitly reported as installed with uncertain durability.
@@ -100,7 +101,7 @@ and swaps `current` and `previous` with atomic per-pointer renames under the sam
 update lock. Apps and user data are kept, and the restored build takes effect
 after **Relaunch Shell**. An interruption between the two renames leaves
 `previous == current` with the intended build active. The manual procedure
-remains the offline fallback: stop Vitrallis and its native apps, verify all five
+remains the offline fallback: stop Vitrallis and its native apps, verify all bundled
 binaries under `previous`, and replace `current` atomically with that relative
 generation link. Do not copy individual binaries between generations. Retain the
 installation backups and markers until any interrupted helper/config transaction
@@ -153,6 +154,9 @@ vitrallis-<target-triple>-glibc2.36-v2.vtrbundle
 vitrallis-<target-triple>-glibc2.36-v2.vtrbundle.sha256
 ```
 
+ARMv7 uses `vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-wayland-v2.vtrbundle`
+and its matching checksum. The running compositor changes on the next login.
+
 The sidecar is exactly one SHA-256 line naming that bundle. GitHub's asset
 `sha256:` digest is accepted as well; if both are available they must agree.
 The updater refuses artifacts without either verification source. Only uploaded
@@ -185,12 +189,12 @@ and [curl options](https://curl.se/docs/manpage.html).
 ## Bundle format
 
 `src/updater/bundle.rs`, the release packager and device installer share one fixed
-format: the 16 bytes `VITRALLIS-BUNDLE`, then five records in the order shell,
-Terminal, Notepad, Files, Arti. Each record contains an unsigned 64-bit little-endian
+format: the 16 bytes `VITRALLIS-BUNDLE`, then records in the order shell,
+Terminal, Notepad, Files, Arti. ARMv7 adds a sixth record for `vitrallis-wayland`. Each record contains an unsigned 64-bit little-endian
 size, 32 raw SHA-256 bytes, then that executable's bytes. Each executable is
 64 bytes–64 MiB; truncation, bad hashes, wrong target and trailing bytes fail.
-The maximum total is 320 MiB plus 216 header bytes. Names never come from input.
-Every installed generation and incoming update requires all five files; there is
+The ARMv7 limit is 384 MiB plus 256 header bytes. Other targets allow 320 MiB plus 216 header bytes. Names never come from input.
+Every installed generation and incoming update requires the complete target inventory; there is
 no raw-executable reader or four-executable transition path. The obsolete
 beta3.9/beta4 bridge has been removed. Install the current complete
 bundle with the current installer when replacing an obsolete pre-release layout;
@@ -205,7 +209,7 @@ a pending device-tree reboot remains visible even after a shell relaunch.
 
 Shell 1.0.3 uses the independently pinned Arti 2.7.0 companion. Older prereleases
 that require Arti 2.6.0 cannot validate it. Save and close apps, exit Vitrallis,
-and run the current [README setup command](../README.md#installation) as the
+remove the old integration with its original uninstaller, then run the current [README setup command](../README.md#installation) as the
 desktop user to replace that obsolete bundle. Saved AppData remains separate.
 Obsolete generations are not supported rollback targets. The stable update
 endpoint reports no stable release while all published builds are certification

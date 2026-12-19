@@ -38,66 +38,49 @@ pub enum FocusResult {
     Missing,
 }
 
-/// Repair X input focus after a Tk window closes. Awesome can already consider
-/// the shell focused even when X has reverted to no input window.
-pub fn restore_shell_focus() {
-    if std::env::var_os("VITRALLIS_SESSION").as_deref() != Some(std::ffi::OsStr::new("1")) {
-        return;
-    }
-    let pid = std::process::id();
-    let result = std::thread::Builder::new()
-        .name("shell-focus".into())
-        .spawn(move || {
-            // Do not steal focus if the user has already switched to another app.
-            let code = format!(
-                "for _,c in ipairs(client.get()) do if c.pid=={pid} then \
-                 if not client.focus or client.focus==c then \
-                 client.focus=nil; client.focus=c; c:raise() end; return end end"
-            );
-            if let Err(error) = command::run("/usr/bin/awesome-client", &[&code]) {
-                eprintln!("level=warning event=shell_focus_failed message={error:?}");
-            }
-        });
-    if let Err(error) = result {
-        eprintln!("level=warning event=shell_focus_worker_failed message={error:?}");
-    }
+pub fn wayland_session() -> bool {
+    std::env::var_os("VITRALLIS_SESSION").as_deref() == Some(std::ffi::OsStr::new("wayland"))
 }
 
 pub fn focus_application(pid: u32, hint: Option<AppWindow>) -> Result<FocusResult, String> {
-    // The inspected calibrator uses an override-redirect surface and grabs its
-    // own input. It has no Awesome client to raise or wait for.
     if matches!(hint, Some(AppWindow::Calibration)) {
         return Ok(FocusResult::Focused);
     }
-    if std::env::var_os("VITRALLIS_SESSION").as_deref() != Some(std::ffi::OsStr::new("1")) {
+    if !wayland_session() {
         return Err("use the window manager to return to the running app".into());
     }
     application_window(pid, true)
 }
 
 pub fn application_window(pid: u32, focus: bool) -> Result<FocusResult, String> {
-    let shell_pid = std::process::id();
-    let activation = if focus {
-        "if client.focus and client.focus~=c and client.focus.pid~=shell_pid then return 'no matching window' end; client.focus=c; c:raise();"
-    } else {
-        ""
-    };
-    // The only interpolated value is a process ID obtained from Child::id.
-    // A child window may belong to a descendant; match our private process group.
-    let code = format!(
-        "local shell_pid={shell_pid}; for _,c in ipairs(client.get()) do \
-         local p=tonumber(c.pid); if p and p>0 and p%1==0 then \
-         local f=io.open('/proc/'..string.format('%.0f',p)..'/stat','r'); \
-         if f then local s=f:read('*l'); f:close(); \
-         local group=s and s:match('.*%)%s+%S+%s+%d+%s+(%d+)'); \
-         if tonumber(group)=={pid} then {activation} return 'focused' end \
-         end end end; \
-         return 'no matching window'"
-    );
-    let result = command::run("/usr/bin/awesome-client", &[&code])?;
-    if result.contains("\"focused\"") {
-        Ok(FocusResult::Focused)
-    } else {
-        Ok(FocusResult::Missing)
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::{
+            linux::net::SocketAddrExt,
+            unix::net::{SocketAddr, UnixDatagram},
+        };
+        let endpoint =
+            std::env::var_os("VITRALLIS_FOCUS").ok_or("Missing compositor control socket")?;
+        let request = || -> std::io::Result<FocusResult> {
+            let name = format!("vitrallis-{}-{pid}-{focus}", std::process::id());
+            let socket = UnixDatagram::bind_addr(&SocketAddr::from_abstract_name(name)?)?;
+            socket.set_read_timeout(Some(std::time::Duration::from_millis(500)))?;
+            socket.set_write_timeout(Some(std::time::Duration::from_millis(500)))?;
+            socket.connect(endpoint)?;
+            let [a, b, c, d] = pid.to_le_bytes();
+            let _sent = socket.send(&[u8::from(focus), a, b, c, d])?;
+            let mut answer = [0; 1];
+            if socket.recv(&mut answer)? == 1 && answer == [1] {
+                Ok(FocusResult::Focused)
+            } else {
+                Ok(FocusResult::Missing)
+            }
+        };
+        request().map_err(|error| format!("Compositor focus request failed: {error}"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (pid, focus);
+        Err("Use the window manager to return to the running app".into())
     }
 }

@@ -940,7 +940,7 @@ impl Processes for NativeProcess {
 
     fn waits_for_window(&self) -> bool {
         self.native_socket.is_some()
-            || std::env::var_os("VITRALLIS_SESSION").as_deref() == Some(std::ffi::OsStr::new("1"))
+            || crate::platform::wayland_session()
                 && !matches!(
                     self.window_hint,
                     Some(crate::platform::AppWindow::Calibration)

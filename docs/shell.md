@@ -75,8 +75,7 @@ class devices; and VideoCore VI/VII with Mesa V3D on Pi 4/5. These are architect
 compatibility targets, **not newly validated device combinations**. GPU support
 does not establish OS, CPU ABI, installer or system-control support: existing
 Linux bundles target ARMv7/x86-64, so the ARMv6 Pi 0/1/Zero require separate build
-and platform validation. The installed PocketCHIP session uses X11. The
-[opt-in Wayland prototype](devices/pocketchip.md#experimental-wayland-session)
+and platform validation. The installed [PocketCHIP Wayland session](devices/pocketchip.md#launch-and-return-home)
 uses the same SDL renderer for the shell, Terminal, Notepad and Files.
 
 Inspect stderr (or the captured shell session log) for the single
@@ -108,8 +107,7 @@ justify another launch. Startup failures show a dismissible error panel.
 
 Each owned Unix child has a process group and is polled/reaped. Background exits
 do not steal focus. Manual direct invocation cannot contain descendants that
-escape that group after forced termination; the installed systemd
-session owns its cgroup and restores Awesome's temporary bindings on exit.
+escape that group after forced termination; the local Wayland session ends at the text login prompt.
 Externally owned windows are not made safe to kill merely by matching a title.
 
 App diagnostics can contain command arguments; keep secrets out of them.

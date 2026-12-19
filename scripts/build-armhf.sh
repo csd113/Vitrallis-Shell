@@ -15,4 +15,6 @@ fi
 export PKG_CONFIG_ALLOW_CROSS=1
 # Eliminate a developer's host pkg-config search path from cross builds.
 unset PKG_CONFIG_PATH
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+cargo zigbuild --locked --manifest-path integrations/pocketchip/wayland/Cargo.toml --release --target "armv7-unknown-linux-gnueabihf.$VITRALLIS_ARM_GLIBC"
 exec cargo zigbuild --locked --workspace --all-features --release --target "armv7-unknown-linux-gnueabihf.$VITRALLIS_ARM_GLIBC"

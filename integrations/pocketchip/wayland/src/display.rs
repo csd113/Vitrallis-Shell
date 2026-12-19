@@ -47,6 +47,7 @@ pub struct Screen {
     pub renderer: GlesRenderer,
     pub refresh: i32,
     pub pending: bool,
+    pub ready: bool,
     target: Target,
 }
 
@@ -97,6 +98,7 @@ impl Screen {
             target,
             refresh,
             pending: false,
+            ready: !native,
         })
     }
 
@@ -176,13 +178,12 @@ fn panel(
             &[Fourcc::Xrgb8888, Fourcc::Argb8888],
             formats,
         )?;
-        let mut first_flip = true;
         events.insert_source(notifier, move |event, _, state| match event {
             DrmEvent::VBlank(which) if which == crtc => {
                 if let Target::Panel { buffers, .. } = &mut state.screen.target {
                     match buffers.frame_submitted() {
-                        Ok(Some(())) if first_flip => {
-                            first_flip = false;
+                        Ok(Some(())) if !state.screen.ready => {
+                            state.screen.ready = true;
                             eprintln!("event=first_page_flip crtc={crtc:?} mode={mode:?}");
                         }
                         Ok(_) => {}

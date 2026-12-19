@@ -54,6 +54,7 @@ class Installer(unittest.TestCase):
         patch.object(m, 'require_stopped_session').start()
         # Privileged/device-tree provisioning belongs to the separate fixtures.
         patch.object(m, 'setup_platform').start()
+        self.enable = patch.object(m, 'configure_session').start()
         self.binary = self.source / 'binary'
         header = bytearray(84)
         header[:7] = b'\x7fELF\x01\x01\x01'
@@ -65,7 +66,7 @@ class Installer(unittest.TestCase):
     def install(self):
         # Tiny ARM header fixtures cannot execute on the host; real bounded
         # version probes are tested separately with owned executable fixtures.
-        with patch.object(m, 'verify_versions'), patch.object(m, 'validate_startup'):
+        with patch.object(m, 'verify_versions'):
             m.install(self.binary, self.source, self.home)
 
     def test_valid_bundle_runs_platform_setup(self):
@@ -109,7 +110,7 @@ else:
                                   for p in self.home.rglob('*') if p.is_file()}, before)
 
     def default_install(self):
-        with patch.object(m, 'verify_versions'), patch.object(m, 'validate_startup'):
+        with patch.object(m, 'verify_versions'):
             m.install(self.binary, self.source, self.home)
 
     def test_default_startup_is_idempotent_backed_up_and_preserves_desktop(self):
@@ -117,14 +118,11 @@ else:
         self.awesome.chmod(0o600)
         self.default_install()
         self.default_install()
-        self.assertEqual(self.awesome.read_bytes(), original.replace(b'awful.spawn.with_shell("pocket-home")', m.startup_block('awful.spawn.with_shell("pocket-home")').encode()))
+        self.assertEqual(self.awesome.read_bytes(), original)
+        self.enable.assert_called_with(True)
         self.assertEqual(self.awesome.stat().st_mode & 0o777, 0o600)
-        backups = self.home / '.local/share/vitrallis-backups'
-        originals = []
-        for backup in backups.iterdir():
-            paths = json.loads((backup / 'paths.json').read_bytes())
-            originals.append((backup / str(paths.index(str(self.awesome)))).read_bytes())
-        self.assertIn(original, originals)
+        self.assertTrue((self.target / 'current/vitrallis-wayland').is_file())
+        self.assertIn('python3 -I', (self.target / 'launch').read_text())
         self.assertEqual(self.config.read_text(), json.dumps(self.original))
 
     def test_reinstall_preserves_the_distinct_previous_generation(self):
@@ -144,94 +142,12 @@ else:
         self.assertEqual(os.readlink(self.target / 'current'), current)
         self.assertEqual(os.readlink(self.target / 'previous'), previous)
 
-    def test_startup_and_home_launch_only_vitrallis_until_uninstalled(self):
-        lua = shutil.which('lua') or shutil.which('lua5.3') or shutil.which('luajit')
-        if lua is None:
-            self.skipTest('requires a Lua interpreter for actual startup execution')
-        original = self.awesome.read_bytes()
-        self.default_install()
-        installed = self.awesome.read_text()
-        fixture = '''
-local calls = {}
-local spawn = setmetatable({with_shell = function(command)
-    table.insert(calls, command)
-end}, {__call = function(_, command, startup)
-    assert(startup == false and #command == 1)
-    table.insert(calls, command[1])
-end})
-awful = {spawn = spawn}
-require = function(name) assert(name == 'awful'); return awful end
-os.getenv = function(name) assert(name == 'HOME'); return '/home/chip' end
-'''
-        script = fixture + installed + '''
-launch_home_screen()
-assert(#calls == 2)
-for _, command in ipairs(calls) do
-    assert(command == '/home/chip/.local/share/vitrallis/launch')
-end
-'''
-        result = subprocess.run([lua, '-'], input=script, text=True,
-                                capture_output=True, timeout=5)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        block, command = m.startup_replacement(installed.encode())
-        self.assertEqual(installed.encode().replace(block, command, 1), original)
-
-    def test_missing_ambiguous_and_unrecognized_home_launch_fail_before_setup(self):
-        for content in (b'-- no home launch\n',
-                        b'awful.spawn.with_shell("pocket-home")\n' * 2,
-                        b'awful.spawn.with_shell("pocket-home; unwanted")\n'):
-            with self.subTest(content=content):
-                self.awesome.write_bytes(content)
-                with patch.object(m, 'setup_platform') as setup, \
-                        self.assertRaisesRegex(ValueError, 'one standalone PocketHome'):
-                    self.default_install()
-                setup.assert_not_called()
-                self.assertFalse(self.target.exists())
-                self.assertEqual(self.awesome.read_bytes(), content)
-
-    def test_reinstall_refuses_a_second_pockethome_launch(self):
-        self.default_install()
-        edited = self.awesome.read_bytes() + b'awful.spawn("pocket-home", false)\n'
-        self.awesome.write_bytes(edited)
-        with patch.object(m, 'setup_platform') as setup, \
-                self.assertRaisesRegex(ValueError, 'PocketHome launch remains'):
-            self.default_install()
-        setup.assert_not_called()
-        self.assertEqual(self.awesome.read_bytes(), edited)
-
-    def test_invalid_default_configuration_never_provisions_or_publishes(self):
-        for content in (b'-- BEGIN Vitrallis startup\nuser edit', m.startup_block('awful.spawn.with_shell("pocket-home")').encode() * 2):
-            self.awesome.write_bytes(content)
-            with patch.object(m, 'setup_platform') as setup, self.assertRaisesRegex(ValueError, 'startup block'):
-                self.default_install()
-            setup.assert_not_called()
-            self.assertFalse(self.target.exists())
-            self.assertEqual(self.awesome.read_bytes(), content)
-        self.awesome.write_bytes(b'awful.spawn.with_shell("pocket-home")\n')
-        with patch.object(m, 'verify_versions'), patch.object(m, 'setup_platform') as setup, \
-                patch.object(m, 'validate_startup', side_effect=subprocess.CalledProcessError(1, 'awesome')):
-            with self.assertRaises(subprocess.CalledProcessError):
-                m.install(self.binary, self.source, self.home)
-        setup.assert_not_called()
+    def test_invalid_default_configuration_never_publishes(self):
+        self.enable.side_effect = ValueError('Unrecognized greetd commands')
+        with self.assertRaisesRegex(ValueError, 'greetd'):
+            self.install()
         self.assertFalse((self.target / 'current').exists())
-        self.assertEqual(self.awesome.read_bytes(), b'awful.spawn.with_shell("pocket-home")\n')
-
-    def test_missing_linked_or_writable_default_config_fails_before_installation(self):
-        self.awesome.unlink()
-        with self.assertRaises(FileNotFoundError): self.default_install()
-        outside = self.home / 'outside-rc.lua'
-        outside.write_bytes(b'keep')
-        self.awesome.symlink_to(outside)
-        with self.assertRaisesRegex(ValueError, 'symlink'): self.default_install()
-        self.awesome.unlink()
-        os.link(outside, self.awesome)
-        with self.assertRaisesRegex(ValueError, 'hardlink'): self.default_install()
-        self.awesome.unlink()
-        self.awesome.write_bytes(b'keep')
-        self.awesome.chmod(0o666)
-        with self.assertRaisesRegex(ValueError, 'permissions'): self.default_install()
-        self.assertFalse(self.target.exists())
-        self.assertEqual(outside.read_bytes(), b'keep')
+        self.assertFalse((self.target / 'launch').exists())
 
     def test_default_startup_rolls_back_when_build_publication_fails(self):
         self.install()
@@ -247,20 +163,9 @@ end
     def test_config_edit_during_staging_is_preserved(self):
         def edit(*args):
             self.awesome.write_bytes(b'-- concurrent edit\n')
-        with patch.object(m, 'verify_versions', side_effect=edit), patch.object(m, 'validate_startup'):
-            with self.assertRaisesRegex(ValueError, 'configuration changed'):
-                m.install(self.binary, self.source, self.home)
+        with patch.object(m, 'verify_versions', side_effect=edit):
+            m.install(self.binary, self.source, self.home)
         self.assertEqual(self.awesome.read_bytes(), b'-- concurrent edit\n')
-        self.assertFalse((self.target / 'current').exists())
-
-    def test_uninstall_removes_default_startup_and_preserves_later_edits(self):
-        import uninstall
-        original = self.awesome.read_bytes()
-        self.default_install()
-        self.awesome.write_bytes(self.awesome.read_bytes() + b'-- later user edit\n')
-        actions = uninstall.plan(self.home)
-        action = next(a for a in actions if a['path'] == uninstall.AWESOME.as_posix())
-        self.assertEqual(bytes.fromhex(action['replacement']), original + b'-- later user edit\n')
 
     def test_invalid_bundle_never_runs_privileged_platform_setup(self):
         self.binary.write_bytes(b'invalid')
@@ -315,10 +220,10 @@ end
     def test_edited_desktop_shortcut_is_preserved(self):
         self.install()
         desktop = self.home / '.local/share/applications/vitrallis.desktop'
+        desktop.parent.mkdir(parents=True, exist_ok=True)
         desktop.write_text('user shortcut')
         before = self.config.read_bytes()
-        with self.assertRaisesRegex(ValueError, 'edited desktop'):
-            self.install()
+        self.install()
         self.assertEqual(desktop.read_text(), 'user shortcut')
         self.assertEqual(self.config.read_bytes(), before)
         self.assertFalse((self.target / '.installation-pending').exists())
@@ -358,12 +263,12 @@ end
             self.install()
         self.assertEqual((self.target / 'vitrallis-session.py').read_text(), '# user edit')
 
-    def test_shortcut_write_failure_rolls_back(self):
+    def test_launcher_write_failure_rolls_back(self):
         original = self.config.read_bytes()
         real = m.atomic
         failed = []
         def fail(path, *args):
-            if path == self.home / '.local/share/applications/vitrallis.desktop' and not failed:
+            if path == self.target / 'launch' and not failed:
                 failed.append(True)
                 raise OSError('full filesystem')
             real(path, *args)
@@ -554,20 +459,21 @@ end
             config = json.loads(self.config.read_bytes())
             config['late edit'] = 'preserve'
             self.config.write_text(json.dumps(config))
-        with patch.object(m, 'verify_versions', side_effect=edit), patch.object(m, 'validate_startup'):
+        with patch.object(m, 'verify_versions', side_effect=edit):
             m.install(self.binary, self.source, self.home)
         self.assertEqual(json.loads(self.config.read_bytes())['late edit'], 'preserve')
         self.assertTrue((self.target / 'current').exists())
 
-    def test_partial_desktop_commit_is_repairable_from_pending_receipt(self):
+    def test_partial_launcher_commit_is_repairable_from_pending_receipt(self):
         self.install()
         receipt = json.loads((self.target / 'installed.json').read_bytes())
-        desktop = self.home / '.local/share/applications/vitrallis.desktop'
-        desktop.write_text('new staged shortcut')
-        pending = dict(receipt, desktop_sha256=hashlib.sha256(desktop.read_bytes()).hexdigest())
-        (self.target / '.installation-pending').write_text(json.dumps({'schema': 1, 'receipt': pending, 'hashes': {}}))
+        launch = self.target / 'launch'
+        launch.write_text('new staged launcher')
+        digest = hashlib.sha256(launch.read_bytes()).hexdigest()
+        (self.target / '.installation-pending').write_text(json.dumps({
+            'schema': 1, 'receipt': dict(receipt, launch=digest), 'hashes': {'launch': [digest]}}))
         self.install()
-        self.assertTrue(desktop.read_text().startswith('[Desktop Entry]'))
+        self.assertTrue(launch.read_text().startswith('#!/bin/sh'))
 
     def run_installer(self, script, *args):
         # Exercise the actual CLI, but only against this fixture HOME. Mock the
@@ -580,7 +486,7 @@ end
             "spec = importlib.util.spec_from_file_location('device_install', script)\n"
             'module = importlib.util.module_from_spec(spec)\n'
             'spec.loader.exec_module(module)\n'
-            "with patch.object(module, 'preflight'), patch.object(module, 'require_stopped_session'), patch.object(module, 'verify_versions'), patch.object(module, 'setup_platform'), patch.object(module, 'validate_startup'):\n"
+            "with patch.object(module, 'preflight'), patch.object(module, 'require_stopped_session'), patch.object(module, 'verify_versions'), patch.object(module, 'setup_platform'), patch.object(module, 'configure_session'):\n"
             '    module.install(Path(bundle), Path(script).parent, Path.home())\n'
         )
         return subprocess.run(
@@ -634,37 +540,29 @@ class Preflight(unittest.TestCase):
         patch.object(m.Path, 'read_text', return_value='ID=debian\nVERSION_ID="13"\n').start()
         patch.object(m.Path, 'read_bytes', return_value=b'nextthing,pocketchip\0').start()
         patch.object(m.pwd, 'getpwuid', return_value=SimpleNamespace(pw_dir=str(Path.home()))).start()
-        import stat
-        patch.object(m.Path, 'lstat', autospec=True, side_effect=lambda path: SimpleNamespace(
-            st_mode=(stat.S_IFSOCK | 0o600) if path.name == 'bus' else (stat.S_IFDIR | 0o700), st_uid=1000)).start()
+        patch.object(m.Path, 'is_file', return_value=True).start()
+        patch.object(m, 'require_stopped_session').start()
         patch.object(m.os, 'access', return_value=True).start()
-        self.answers = {'dpkg': 'armhf\n', 'getconf': 'glibc 2.36\n',
-                        'awesome': 'awesome v4.3\n', 'systemctl': 'inactive\n'}
+        self.answers = {'dpkg': 'armhf\n', 'getconf': 'glibc 2.36\n'}
         patch.object(m.subprocess, 'check_output', side_effect=lambda args, **kwargs: self.answers[Path(args[0]).name]).start()
         self.sdl = Mock()
+        self.sdl.SDL_GetNumVideoDrivers.return_value = 1
+        self.sdl.SDL_GetVideoDriver.return_value = b'wayland'
         def version(pointer):
             pointer._obj.major, pointer._obj.minor, pointer._obj.patch = (2, 26, 5)
         self.sdl.SDL_GetVersion.side_effect = version
         patch.object(m.ctypes, 'CDLL', return_value=self.sdl).start()
 
-    def test_optional_graphics_never_blocks_software_installation(self):
-        import io
-        output = io.StringIO()
-        with patch.object(m.ctypes, 'CDLL', side_effect=OSError('missing optional library')), \
-                patch.object(m.Path, 'is_dir', return_value=False), \
-                patch.object(m.sys, 'stderr', output):
-            m.graphics_advice()
-        self.assertIn('libegl-mesa0', output.getvalue())
-        self.assertIn('libgles2', output.getvalue())
-        self.assertIn('libdrm2', output.getvalue())
-        self.assertIn('Software rendering remains available', output.getvalue())
-        self.assertIn('/dev/dri unavailable', output.getvalue())
+    def test_missing_wayland_driver_blocks_installation(self):
+        self.sdl.SDL_GetVideoDriver.return_value = b'x11'
+        with self.assertRaisesRegex(ValueError, 'native Wayland'):
+            m.preflight()
 
     def test_supported_runtime(self):
         m.preflight()
 
     def test_wrong_os_architecture_abi_or_runtime_is_rejected(self):
-        cases = [('dpkg', 'armel'), ('getconf', 'glibc 2.35'), ('awesome', 'awesome v3.5'), ('systemctl', 'active')]
+        cases = [('dpkg', 'armel'), ('getconf', 'glibc 2.35')]
         for command, bad in cases:
             original = self.answers[command]
             self.answers[command] = bad
@@ -682,7 +580,7 @@ class Preflight(unittest.TestCase):
         with patch.object(m.os, 'access', return_value=False), self.assertRaisesRegex(ValueError, 'prerequisite'):
             m.preflight()
 
-    def test_other_boards_future_os_and_unsafe_user_bus_fail_before_writes(self):
+    def test_other_boards_future_os_and_wrong_home_fail_before_writes(self):
         import stat
         cases = [patch.object(m.Path, 'read_bytes', return_value=b'nextthing,chip\0'),
                  patch.object(m.Path, 'read_bytes', return_value=b'nextthing,pocketchip-impostor\0'),
@@ -691,8 +589,7 @@ class Preflight(unittest.TestCase):
                  patch.object(m.Path, 'read_text', return_value='ID=debian\nVERSION_ID="13\n'),
                  patch.object(m.Path, 'read_text', return_value='ID=debian\nVERSION_ID=14\nVERSION_ID=13\n'),
                  patch.object(m.Path, 'read_text', return_value='ID=debian\nVERSION_ID=013\n'),
-                 patch.object(m.pwd, 'getpwuid', return_value=SimpleNamespace(pw_dir='/wrong-home')),
-                 patch.object(m.Path, 'lstat', return_value=SimpleNamespace(st_uid=1000, st_mode=stat.S_IFLNK | 0o777))]
+                 patch.object(m.pwd, 'getpwuid', return_value=SimpleNamespace(pw_dir='/wrong-home'))]
         for case in cases:
             with case, patch.object(m, 'make_directories') as write, self.assertRaises(ValueError):
                 m.install(Path('/bundle'), Path('/source'), Path.home())

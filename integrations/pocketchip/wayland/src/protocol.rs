@@ -52,6 +52,7 @@ use std::{os::fd::OwnedFd, time::Duration};
 #[derive(Default)]
 pub struct ClientState {
     pub shell: bool,
+    pub group: Option<u32>,
     pub compositor: CompositorClientState,
 }
 impl ClientData for ClientState {}
@@ -68,6 +69,7 @@ pub struct Session {
     pub touch: TouchHandle<Self>,
     pub output: Output,
     pub screen: Screen,
+    pub idle: crate::input::Idle,
     pub shell_pid: u32,
     pub mapped: Vec<ToplevelSurface>,
     pub home: Option<WlSurface>,
@@ -77,6 +79,26 @@ pub struct Session {
 }
 
 impl Session {
+    pub fn application(&mut self, group: u32, activate: bool) -> bool {
+        let Some(window) = self.mapped.iter().rev().find(|window| {
+            window.wl_surface().client().is_some_and(|client| {
+                client
+                    .get_data::<ClientState>()
+                    .is_some_and(|data| !data.shell && data.group == Some(group))
+            })
+        }) else {
+            return false;
+        };
+        if activate {
+            let surface = window.wl_surface().clone();
+            if self.active != self.home && self.active.as_ref() != Some(&surface) {
+                return false;
+            }
+            self.focus(Some(surface));
+        }
+        true
+    }
+
     pub fn focus(&mut self, next: Option<WlSurface>) {
         if self.active == next {
             return;

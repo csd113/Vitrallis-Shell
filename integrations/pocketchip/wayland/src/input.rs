@@ -25,7 +25,7 @@ pub fn open(events: &LoopHandle<'_, Session>) -> Result<LibSeatSession> {
         .map_err(|()| "libinput seat assignment failed")?;
     let backend = LibinputInputBackend::new(input.clone());
     events.insert_source(notifier, move |event, _, state| {
-        // This single-session prototype relinquishes devices on VT switch.
+        // Relinquish the devices when leaving the local login session.
         if matches!(event, SeatEvent::PauseSession) {
             input.suspend();
             state.failure = Some("seat deactivated".into());
@@ -37,6 +37,22 @@ pub fn open(events: &LoopHandle<'_, Session>) -> Result<LibSeatSession> {
 
 impl Session {
     fn input(&mut self, event: InputEvent<LibinputInputBackend>) {
+        if matches!(
+            event,
+            InputEvent::Keyboard { .. }
+                | InputEvent::TouchDown { .. }
+                | InputEvent::TouchMotion { .. }
+                | InputEvent::TouchUp { .. }
+        ) {
+            self.idle.activity = Instant::now();
+            if self.idle.asleep {
+                if let Err(error) = self.idle.power(false) {
+                    self.failure = Some(format!("cannot wake display: {error}"));
+                }
+                self.touch.clone().cancel(self);
+                return;
+            }
+        }
         let touch = self.touch.clone();
         let focus = self
             .active
@@ -100,6 +116,93 @@ impl Session {
             InputEvent::TouchCancel { .. } => touch.cancel(self),
             InputEvent::TouchFrame { .. } => touch.frame(self),
             _ => {}
+        }
+    }
+}
+
+use std::{
+    fs,
+    io::Read,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+const POWER: &str = "/sys/class/backlight/backlight/bl_power";
+
+pub struct Idle {
+    setting: Option<PathBuf>,
+    activity: Instant,
+    checked: Option<Instant>,
+    asleep: bool,
+}
+
+impl Idle {
+    pub fn new(native: bool) -> Result<Self> {
+        let setting = if native {
+            let home = PathBuf::from(std::env::var_os("HOME").ok_or("missing HOME")?);
+            if !home.is_absolute() {
+                return Err("HOME must be absolute".into());
+            }
+            Some(home.join(".config/vitrallis/screen-timeout"))
+        } else {
+            None
+        };
+        Ok(Self {
+            setting,
+            activity: Instant::now(),
+            checked: None,
+            asleep: false,
+        })
+    }
+
+    fn seconds(&self) -> Option<u64> {
+        let path = self.setting.as_ref()?;
+        let meta = fs::symlink_metadata(path).ok()?;
+        if !meta.is_file() || meta.len() > 15 {
+            return None;
+        }
+        let mut value = String::new();
+        fs::File::open(path)
+            .ok()?
+            .take(16)
+            .read_to_string(&mut value)
+            .ok()?;
+        value
+            .trim()
+            .parse()
+            .ok()
+            .filter(|seconds| matches!(seconds, 30 | 60 | 120 | 300 | 600 | 1800))
+    }
+
+    pub fn tick(&mut self) -> Result<()> {
+        if self.setting.is_none()
+            || self
+                .checked
+                .is_some_and(|last| last.elapsed() < Duration::from_secs(1))
+        {
+            return Ok(());
+        }
+        self.checked = Some(Instant::now());
+        let sleep = self
+            .seconds()
+            .is_some_and(|limit| self.activity.elapsed().as_secs() >= limit);
+        if sleep != self.asleep {
+            self.power(sleep)?;
+        }
+        Ok(())
+    }
+
+    fn power(&mut self, sleep: bool) -> Result<()> {
+        fs::write(POWER, if sleep { "4" } else { "0" })?;
+        self.asleep = sleep;
+        Ok(())
+    }
+}
+
+impl Drop for Idle {
+    fn drop(&mut self) {
+        if self.asleep {
+            let _ = self.power(false);
         }
     }
 }

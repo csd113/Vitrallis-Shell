@@ -219,10 +219,9 @@ class ReadmeCommands(unittest.TestCase):
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
         self.home = self.fixture.home
-        shell_temp = tempfile.TemporaryDirectory(prefix='vtr-', dir='/tmp')
+        shell_temp = tempfile.TemporaryDirectory(prefix='vtr-')
         self.addCleanup(shell_temp.cleanup)
         self.shell = ShellFixture(Path(shell_temp.name), (DEVICE / 'bootstrap.sh').read_text())
-        self.addCleanup(self.shell.bus.close)
         self.shell.marker.touch()
         self.commands = self.shell.commands
         self.network = self.home / 'network'
@@ -272,6 +271,7 @@ cp ''' + shlex.quote(str(DEVICE / 'bootstrap.py')) + ''' "$output"
         self.assertEqual(one_line, readme_line)
         self.single_command = one_line.replace('PATH=/usr/sbin:/usr/bin:/sbin:/bin',
                                                'PATH=' + shlex.quote(str(self.commands)) + ':/usr/bin:/bin')
+        self.single_command = self.single_command.replace('/tmp/vitrallis-entry.', str(self.commands.parent / 'vitrallis-entry.'))
         self.uninstall_line = re.search(r'## Uninstall\n.*?```sh\n([^\n]+)\n```', (ROOT / 'README.md').read_text(), re.S).group(1)
 
     def write_command(self, name, data):
@@ -306,7 +306,7 @@ cp ''' + shlex.quote(str(DEVICE / 'bootstrap.py')) + ''' "$output"
         for _ in range(2):
             result = self.run_line(self.single_command)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(self.fixture.awesome.read_bytes(), original.replace(b'awful.spawn.with_shell("pocket-home")', fixture.m.startup_block('awful.spawn.with_shell("pocket-home")').encode()))
+            self.assertEqual(self.fixture.awesome.read_bytes(), original)
             for log in ('entry-download', 'outer-download'):
                 self.assertFalse(Path((self.home / log).read_text()).exists())
         result = self.run_line(self.uninstall_line)
@@ -352,7 +352,7 @@ def readme_driver():
     sys.dont_write_bytecode = True
     module = load('readme_script', script)
     if script.name == 'uninstall.py':
-        with patch.object(os, 'geteuid', return_value=1000), patch.object(module, 'session', return_value=False):
+        with patch.object(os, 'geteuid', return_value=1000), patch.object(module, 'session', return_value=False), patch.object(module, 'configure_session'):
             module.main()
         return
     network = Path(os.environ['VITRALLIS_TEST_NETWORK'])
@@ -368,7 +368,7 @@ def readme_driver():
         args = [args[0]] + args[2:]
         installer = load('readme_installer', Path(args[1]))
         with patch.object(installer, 'preflight'), patch.object(installer, 'require_stopped_session'), \
-                patch.object(installer, 'setup_platform'), patch.object(installer, 'validate_startup'), \
+                patch.object(installer, 'setup_platform'), patch.object(installer, 'configure_session'), \
                 patch.object(installer, 'verify_versions') as probe:
             if len(args) != 5 or args[3] != '--expected-version':
                 raise AssertionError('bootstrap must use the current desktop installer')
@@ -379,7 +379,6 @@ def readme_driver():
         return subprocess.CompletedProcess(args, 0)
     with patch.object(os, 'geteuid', return_value=1000), patch.object(module, 'fetch', side_effect=fetch), \
             patch.object(module, 'installation_environment', return_value=dict(os.environ)), \
-            patch.object(module, 'desktop_available', return_value=False), \
             patch.object(module.subprocess, 'run', side_effect=install):
         module.main()
 

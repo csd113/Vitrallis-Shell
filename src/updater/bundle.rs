@@ -7,15 +7,19 @@ use std::{
     path::Path,
 };
 pub const MAGIC: &[u8; 16] = b"VITRALLIS-BUNDLE";
-pub const BINARIES: [&str; 5] = [
+const POCKETCHIP: bool = cfg!(all(target_os = "linux", target_arch = "arm"));
+const COUNT: usize = if POCKETCHIP { 6 } else { 5 };
+pub const BINARIES: [&str; COUNT] = [
     "vitrallis",
     "vitrallis-terminal",
     "vitrallis-notepad",
     "vitrallis-files",
     "arti",
+    #[cfg(all(target_os = "linux", target_arch = "arm"))]
+    "vitrallis-wayland",
 ];
 pub const MAX_BINARY: u64 = 64 * 1024 * 1024;
-pub const MAX_BUNDLE: u64 = 16 + 5 * (40 + MAX_BINARY);
+pub const MAX_BUNDLE: u64 = 16 + (if POCKETCHIP { 6 } else { 5 }) * (40 + MAX_BINARY);
 
 pub fn unpack(
     input: &mut impl Read,
@@ -103,7 +107,7 @@ fn extract(
 }
 
 #[cfg(test)]
-pub fn fixture(payloads: &[Vec<u8>; 5]) -> Vec<u8> {
+pub fn fixture(payloads: &[Vec<u8>; COUNT]) -> Vec<u8> {
     let mut bytes = MAGIC.to_vec();
     for payload in payloads {
         bytes.extend_from_slice(
@@ -127,6 +131,8 @@ mod tests {
             vec![2; 64],
             vec![3; 64],
             vec![4; 64],
+            #[cfg(all(target_os = "linux", target_arch = "arm"))]
+            vec![5; 64],
         ]);
         let scratch = crate::test_support::Scratch::new()?;
         let target = scratch.0.join("valid");

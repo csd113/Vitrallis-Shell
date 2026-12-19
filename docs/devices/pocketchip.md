@@ -1,20 +1,21 @@
 # PocketCHIP installation and recovery
 
-Vitrallis replaces PocketHome as the desktop inside the existing Awesome session.
-Setup replaces the existing PocketHome launch command, so PocketHome does not
-run in the background. Uninstall restores that command. The supported
-installer consumes one complete native bundle, never a source build or standalone
-shell executable. The original menu and launcher files are preserved.
+The PocketCHIP build starts the native Wayland compositor directly from the
+stock greetd login on VT7. The shell and apps use the built-in 480×272 panel.
+There is no Xorg, Awesome, Picom or XWayland in the session. Desktop files
+and the original PocketHome configuration stay untouched.
 
 ## Prerequisites and release selection
 
-Use your normal desktop account on a PocketCHIP running Debian 12 or 13 ARMv7
-hard-float (`armhf`), with the existing Awesome 4 desktop, PocketHome, systemd
-user manager and CHIP flash-kernel boot layout. The recorded physical image is
-Debian 13; original Jessie is unsupported. The desktop account must already have
-sudo access and be logged into the device desktop. Internet access to your Debian
-repositories and GitHub is required. Keep at least 128 MiB free on the system,
-home and temporary filesystems; APT may require more for missing dependencies.
+Use the normal auto-login account on Debian 12 or 13 ARMv7 hard-float with
+the stock enabled greetd service, systemd-logind, CHIP flash-kernel layout,
+PocketCHIP XKB symbols and sudo access. Keep 128 MiB free on each of the
+system, home and temporary filesystems plus room for missing Debian packages.
+Remove an older desktop integration with its original uninstaller first.
+
+**Development branch:** the public commands below track main and published
+releases. They will install this session only after both the bootstrap and a
+complete matching Wayland release are available.
 
 Paste the **single command** below into Terminal on the PocketCHIP, or an SSH terminal
 logged in as that same user. It checks the device and existing session, installs
@@ -48,7 +49,7 @@ fail() { printf '%s\n' "Vitrallis setup: $*" >&2; exit 1; }
 [ "$(id -u)" -ne 0 ] || fail 'Run as your normal desktop user, without sudo.'
 [ "$(id -u)" -ge 1000 ] || fail 'Run as your normal desktop user, not a system account.'
 [ "$(uname -s)" = Linux ] || fail 'Requires a PocketCHIP running Debian 12 or 13.'
-for vitrallis_tool in dpkg dpkg-query getconf getent cut stat sed tr grep awk systemctl df awesome awesome-client sudo mktemp; do
+for vitrallis_tool in dpkg dpkg-query getconf getent cut stat sed tr grep awk systemctl df sudo mktemp; do
     command -v "$vitrallis_tool" >/dev/null || fail "Missing system prerequisite: $vitrallis_tool."
 done
 case "$(uname -m)" in armv7l|armv8l) ;; *) fail 'Requires 32-bit ARMv7 Linux.' ;; esac
@@ -63,32 +64,25 @@ case "$vitrallis_debian" in ''|*[!0-9]*) fail 'Cannot identify the Debian releas
 case "$vitrallis_debian" in 12|13) ;; *) fail 'Requires Debian 12 or 13; original Jessie and unvalidated releases are unsupported.' ;; esac
 tr '\000' '\n' < /sys/firmware/devicetree/base/compatible | grep -qx 'nextthing,pocketchip' || fail 'Requires a PocketCHIP.'
 command -v sudo >/dev/null || fail 'sudo must be configured for your desktop account first.'
-command -v awesome-client >/dev/null || fail 'Requires the existing Awesome desktop.'
-awesome --version | grep -q '^awesome v4\.' || fail 'Requires the existing Awesome 4 desktop.'
+systemctl is-enabled --quiet greetd.service || fail 'Requires the stock enabled greetd login service.'
+[ -r /etc/greetd/config.toml ] && [ -x /usr/sbin/agreety ] || fail 'Missing stock PocketCHIP greetd configuration or text greeter.'
 [ -r /boot/boot.scr ] || fail 'Requires the supported CHIP flash-kernel boot layout.'
 vitrallis_uid=$(id -u)
 vitrallis_home=$(getent passwd "$vitrallis_uid" | cut -d: -f6)
 [ -n "$vitrallis_home" ] && [ "$HOME" = "$vitrallis_home" ] || fail 'HOME must be your normal desktop account home directory.'
-for vitrallis_path in "$HOME" "$HOME/.config" "$HOME/.config/awesome" "$HOME/.config/awesome/rc.lua"; do
+for vitrallis_path in "$HOME"; do
     [ ! -L "$vitrallis_path" ] && [ "$(stat -c '%u' "$vitrallis_path")" = "$vitrallis_uid" ] || fail "Unsafe desktop configuration: $vitrallis_path."
     vitrallis_mode=$(stat -c '%a' "$vitrallis_path")
     case "$vitrallis_mode" in [0-7][0-7][0-7]) ;; *) fail "Unsafe desktop permissions: $vitrallis_path." ;; esac
     case "$vitrallis_mode" in ?[2367]?|??[2367]) fail "Writable by other users: $vitrallis_path." ;; esac
 done
-[ -f "$HOME/.config/awesome/rc.lua" ] && [ "$(stat -c '%h' "$HOME/.config/awesome/rc.lua")" = 1 ] || fail 'Requires an existing single-link Awesome configuration.'
-awesome --check --config "$HOME/.config/awesome/rc.lua" || fail 'The existing Awesome configuration failed its syntax check.'
-vitrallis_runtime=/run/user/$vitrallis_uid
-[ "$(stat -c '%u:%a' "$vitrallis_runtime")" = "$vitrallis_uid:700" ] && [ ! -L "$vitrallis_runtime" ] || fail 'Log into the PocketCHIP desktop first; its private user runtime is unavailable.'
-[ -S "$vitrallis_runtime/bus" ] && [ "$(stat -c '%u' "$vitrallis_runtime/bus")" = "$vitrallis_uid" ] && [ ! -L "$vitrallis_runtime/bus" ] || fail 'The desktop user bus is unavailable; log into the device desktop first.'
-vitrallis_state=$(env -i PATH="$PATH" XDG_RUNTIME_DIR="$vitrallis_runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$vitrallis_runtime/bus" systemctl --user show vitrallis-session.service --property=ActiveState --value) || fail 'Cannot contact your desktop user manager. Log into the device desktop first.'
-case "$vitrallis_state" in inactive|failed) ;; *) fail 'Save your work and exit Vitrallis before installing.' ;; esac
 for vitrallis_path in / "$HOME" /tmp; do
     df -Pk "$vitrallis_path" | awk 'END {exit !($4 >= 131072)}' || fail "Keep at least 128 MiB free on $vitrallis_path."
 done
 vitrallis_tmp=$(mktemp -d /tmp/vitrallis-setup.XXXXXXXX)
 trap 'rm -rf "$vitrallis_tmp"' 0
 trap 'exit 130' 1 2 15
-vitrallis_packages='curl ca-certificates python3 libsdl2-2.0-0 libdbus-1-3 picom device-tree-compiler python3-tk python3-venv python3-packaging bubblewrap'
+vitrallis_packages='curl ca-certificates python3 libsdl2-2.0-0 libdbus-1-3 libseat1 libinput10 libudev1 libegl1 libegl-mesa0 libgbm1 libdrm2 libgles2 libgl1-mesa-dri libwayland-client0 libwayland-egl1 libwayland-cursor0 libxkbcommon0 xkb-data device-tree-compiler python3-venv python3-packaging bubblewrap'
 vitrallis_missing=''
 for vitrallis_package in $vitrallis_packages; do
     if [ "$(dpkg-query -W -f='${Status}' "$vitrallis_package" 2>/dev/null || :)" != 'install ok installed' ]; then
@@ -145,9 +139,9 @@ for vitrallis_package in $vitrallis_packages; do
     [ "$(dpkg-query -W -f='${Status}' "$vitrallis_package" 2>/dev/null || :)" = 'install ok installed' ] || fail "Prerequisite verification failed: $vitrallis_package."
 done
 python3 -I -c '
-import ctypes, sys, tkinter, venv, ensurepip, packaging
-if sys.version_info < (3, 8):
-    sys.exit("Requires Python 3.8+")
+import ctypes, sys, venv, ensurepip, packaging
+if sys.version_info < (3, 11):
+    sys.exit("Requires Python 3.11+")
 version = (ctypes.c_ubyte * 3)()
 sdl = ctypes.CDLL("libSDL2-2.0.so.0")
 sdl.SDL_GetVersion.argtypes = [ctypes.POINTER(ctypes.c_ubyte)]
@@ -155,8 +149,8 @@ sdl.SDL_GetVersion.restype = None
 sdl.SDL_GetVersion(version)
 if tuple(version) < (2, 26, 5):
     sys.exit("Requires SDL2 2.26.5+")
-' || fail 'SDL2/Python/Tk/venv/packaging verification failed.'
-for vitrallis_tool in curl python3 picom dtc fdtoverlay bwrap; do
+' || fail 'SDL2/Python/venv/packaging verification failed.'
+for vitrallis_tool in curl python3 dtc fdtoverlay bwrap; do
     command -v "$vitrallis_tool" >/dev/null || fail "Missing runtime tool after preparation: $vitrallis_tool."
 done
 printf '%s\n' 'Prerequisites ready. Downloading the Vitrallis installer...'
@@ -165,16 +159,10 @@ python3 -I "$vitrallis_tmp/bootstrap.py"
 )
 ```
 
-The block is maintained verbatim in
-[`bootstrap.sh`](../../integrations/pocketchip/bootstrap.sh). It installs only
-missing `curl`, `ca-certificates`, `python3`, `libsdl2-2.0-0`, `libdbus-1-3`, `picom`,
-`device-tree-compiler`, `python3-tk`, `python3-venv`, `python3-packaging` and
-`bubblewrap`, plus their required Debian dependencies. It prints the APT plan,
-rejects upgrades, removals and unrelated repairs, pins planned versions, and
-checks actual package archives again before dpkg runs. Existing sufficient
-packages are retained.
-Python app-specific dependencies are still provisioned by App Center when needed;
-this does not install every app, FFmpeg, development libraries or a compiler.
+[`bootstrap.sh`](../../integrations/pocketchip/bootstrap.sh) installs missing
+dependencies from its fixed list. It rejects upgrades, removals and unrelated
+repairs, pins planned versions and checks package archives before dpkg runs.
+App Center provisions app-specific Python dependencies separately.
 
 If APT fails, the block stops before installing Vitrallis. Packages already
 installed and refreshed APT indexes remain; package operations and the later
@@ -183,65 +171,13 @@ network/repository or package-manager problem, and rerun the same block. The
 script does not delete APT locks or automatically repair/upgrade the OS.
 Normal Vitrallis uninstall retains these system packages and platform settings.
 
-Reboot after setup to activate Vitrallis in place of PocketHome. Setup defers
-launch while PocketHome is running, and SSH installs (including X11 forwarding)
-also finish with this reboot instruction. Vitrallis starts automatically at the
-next desktop login. If the local graphical session already runs without
-PocketHome, setup can open Vitrallis and waits up to 20 seconds for its owned
-shell window. It uses the validated existing user manager and display credentials.
-A launch failure is reported separately from the successful installation, with
-the session log and retry command. **Home** returns from an app;
-**Exit Vitrallis** returns to Awesome without starting PocketHome. SSH and serial
-login remain available for recovery. A GPU reboot notice still applies even if
-Vitrallis opens successfully.
-
-**Source and published releases:** the prerequisite and checked-launch
-entry-point changes in this checkout become public only when the updated source
-is published at the URL above and a complete release includes the matching
-helpers that replace the PocketHome launch. Publish the updated helpers together,
-never mix releases.
-This work does not bump versions or publish a
-release. See the [release inventory](../releases.md) for currently published
-bundles and helpers. To validate a complete locally built ARM bundle with this
-checkout's helpers after preparing prerequisites:
+After installation save your work and reboot when ready. Setup leaves the live
+session alone. The next boot uses the new login command. A manual local install
+with the matching helpers and prerequisites uses
 
 ```sh
-python3 integrations/pocketchip/install-session.py /path/to/vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-v2.vtrbundle
+python3 integrations/pocketchip/install-session.py /path/to/vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-wayland-v2.vtrbundle
 ```
-
-That local installer is the bundle transaction; automatic package preparation and
-first launch belong to the public bootstrap flow. See the
-[USB hardware follow-up](pocketchip/validation-usb-session.md) for earlier device
-testing and the [stock source audit](pocketchip/stock-source.md) for the original
-session contract. See the [bootstrap validation record](pocketchip/bootstrap-validation.md) for
-fixture and simulator results. Fresh-device validation of this new entry point
-is still needed.
-
-The command above executes Python only after curl exits successfully and removes
-the temporary directory on success, failure, or a handled interruption. HTTPS-only
-redirects, connection and total deadlines, and a size limit constrain that first
-request. The bootstrap then reads at most five pages of 30 official GitHub
-releases, with bounded requests. It skips drafts and releases without the current
-ARM bundle and session installer, choosing the highest semantic version among compatible published
-releases, including beta prereleases. A release that advertises the bundle but
-has missing, duplicate, corrupt or mismatched helpers fails instead of falling
-back. It never reads or sends a GitHub token.
-
-For a reviewed local copy of `bootstrap.py`, `python3 bootstrap.py --stable`
-excludes prereleases. `--release` selects an exact published `v`-prefixed version;
-that release must have the current complete asset inventory. No raw-binary format
-fallback or automatic build exists. [Release assets](../releases.md) documents the
-current inventory and the separate historical release evidence.
-
-The bundle, its SHA-256 sidecar, `install-session.py`, `uninstall.py`,
-`vitrallis-session.py`, `platform-setup.py`, `media-setup.py`, and each helper's sidecar come from the **same release**.
-All sizes, exact download URLs and checksums are checked before helper execution.
-If GitHub supplies an asset digest it must agree. HTTPS GitHub publication is the
-trust root; these hashes are not independent signatures.
-
-The bootstrap on `main` creates downloaded files with mode `0600`, including
-when the desktop account uses umask `002`; the bundle and installation helpers
-come from one published release.
 
 ## GPU platform provisioning
 
@@ -265,42 +201,20 @@ Normal user uninstall retains these system-owned files.
 
 ## Graphics runtime and diagnostics
 
-For upstream Debian 13 Mali-400/Lima acceleration, the physical target uses
-`libsdl2-2.0-0`, `libgl1-mesa-dri`, `libegl1`, `libegl-mesa0`, `libgles2` and
-`libdrm2`, plus `picom` for synchronized window composition. These names were checked against its installed packages. The owner
-provisions distro packages; Vitrallis never installs proprietary Mali blobs or
-replaces the graphics driver. Installer checks for optional EGL/GLES/DRM libraries
-and DRM node presence are advisory; missing hardware cannot block software use.
-
-The session supervises an effects-free `picom --config /dev/null --backend xrender
---vsync` process when X11 has no existing compositor. Its full-screen backbuffers
-are presented through X Present; XRender uses the existing glamor acceleration.
-An existing compositor is preserved and its synchronization remains externally
-managed. The owned compositor exits with the session; system Xorg configuration
-is unchanged. Failures are logged to `session.log`
-as a possible-tearing fallback, without preventing the desktop from opening.
-
-From the existing desktop session after installation:
-
-```sh
-~/.local/share/vitrallis/current/vitrallis --graphics-info
-~/.local/share/vitrallis/current/vitrallis --graphics-test --renderer auto
-~/.local/share/vitrallis/current/vitrallis --graphics-test --renderer software
-```
-
-The test does not load apps or mutate user data. `--renderer hardware` requires
-an accelerated SDL backend without a known software Mesa identity. Auto preserves
-hardware errors and falls back to software. See [hardware acceleration](../hardware-acceleration.md)
-for identities, permissions, troubleshooting, package scope and the explicitly
-separate physical/architectural validation matrix. The [Phase 3 record](pocketchip/graphics-phase3.md)
-tracks the current device results; it does not claim Raspberry Pi hardware testing.
+The [Smithay compositor](../../integrations/pocketchip/wayland/Cargo.toml)
+uses libseat with logind, libinput, DRM/KMS, GBM and EGL/GLES2 on Lima.
+The supplied SDL2 must support Wayland. A missing device, unusable renderer
+or failure to complete the first KMS page flip within 20 seconds of dispatch
+ends the session with an error. Inspect `~/.local/share/vitrallis/session.log`
+and its rotated copy. Look for `event=first_page_flip` to confirm presentation.
+A client frame callback or headless run cannot prove physical presentation.
 
 ## Installed files and repeat runs
 
 Save and close Vitrallis apps and stop the previous session before reinstalling.
 The installer checks the OS/ABI and runtime libraries, validates every bundled
-ARM EABI5 hard-float executable, verifies per-file hashes, and probes all five
-matching versions with bounded output and time. The bootstrap also binds that
+ARM EABI5 hard-float executable, verifies per-file hashes, and probes all six
+executables with bounded output and time. The bootstrap also binds that
 version to the selected release tag.
 
 ```text
@@ -311,6 +225,7 @@ version to the selected release tag.
     vitrallis-notepad
     vitrallis-files
     arti
+    vitrallis-wayland
   current -> generations/<active-bundle-sha256>
   previous -> generations/<previous-bundle-sha256>   (after an update or repeat install)
   launch
@@ -323,10 +238,7 @@ version to the selected release tag.
   .vitrallis-update/lock
 ```
 
-The installer adds `~/.local/share/applications/vitrallis.desktop`. Stock PocketHome
-does not import desktop shortcuts and does not read `~/.pocket-home/config.json`.
-Launch from its existing Terminal using the command below. No original menu or
-launcher asset is edited, copied into a user override, or required for installation. Helpers and shortcuts are bound to receipt hashes;
+The installed launch script and helpers are bound to receipt hashes and
 local edits block replacement. Symlinks, hardlinks, special files, unsafe ownership
 and writable ancestors are rejected before protected writes. Newly created
 directories have explicit safe permissions even with a permissive umask.
@@ -339,7 +251,7 @@ permissions. Do not disable the ownership checks or run the installer as root.
 
 Installer, shell updater and uninstaller share `.vitrallis-update/lock`. Files
 are staged, synced and renamed; `current` is published only after the complete
-helper/shortcut transaction succeeds. Repeat installation of the same bundle is safe.
+helper transaction succeeds. Repeat installation of the same bundle is safe.
 The previous generation and `~/.local/share/vitrallis-backups/` are retained.
 An interrupted installation leaves `.installation-pending`; rerun the matching
 installer to repair it, or use the offline uninstaller. Do not remove markers to
@@ -355,90 +267,20 @@ renames leaves `previous == current` with the intended build active; restore is
 then unavailable until a later update, and **Check for Updates** offers the newer
 release again.
 
-Only the recognized PocketHome launch command in the Awesome configuration is
-changed. Greetd/login configuration, calibration, system packages, the PocketHome
-binary and recovery services are preserved. Root-owned or obsolete
-unreceipted installations require manual reconciliation; the installer does not
-infer ownership or migrate a superseded layout.
-
-The pre-beta4 standalone and four-executable layouts are dated history recorded
-in the [release inventory](../releases.md); the current installer consumes only
-the complete v2 bundle and neither migrates nor erases an old installation.
+The running compositor continues until logout. After installing or restoring
+a generation, start a new local session to use its compositor as well.
 
 ## Launch and return home
 
-From a terminal in the existing graphical session:
+The login runs `~/.local/share/vitrallis/launch` as the normal user on the
+active VT. The compositor starts the sibling shell and routes keyboard and
+touch to the foreground app. A short press of the PocketCHIP Power button
+returns to the launcher. Open the same tile to resume. Ordinary Home remains
+an editing key. X11-only applications need a native Wayland port.
 
-```sh
-~/.local/share/vitrallis/launch
-```
-
-The launcher requires that session's `DISPLAY`, `XAUTHORITY` and
-`DBUS_SESSION_BUS_ADDRESS`. It starts a transient `vitrallis-session.service` in
-the systemd user manager, with cgroup cleanup, a five-second stop timeout and no
-automatic restart. The physical Home/Power key temporarily routes through Awesome
-to Vitrallis. Selecting **Exit Vitrallis** stops the owned session and restores the
-displaced Home bindings, preserving unrelated new bindings. The previously focused
-window is raised if still open; no launcher-specific Lua function is required.
-PocketHome is not launched in this installed session. Normal Awesome activation
-handles application focus; no competing-desktop focus filters or callbacks are
-installed. Two session logs are limited to 128 KiB each.
-
-To stop from the installed helper:
-
-```sh
-python3 "$HOME/.local/share/vitrallis/vitrallis-session.py" stop
-```
-
-Stopping verifies the transient user unit, exact supervisor argv, process owner
-and process start identity; it never kills processes by name. It checks that the
-unit stopped and restores the saved bindings. Launcher/supervisor crash recovery
-also uses systemd's `ExecStopPost` helper. Exit returns to Awesome without
-starting PocketHome; the original Home binding launches Vitrallis again.
-SSH and serial login remain available independently.
-
-## Experimental Wayland session
-
-[Issue #12](https://github.com/csd113/Vitrallis-Shell/issues/12) has a separate
-[Smithay compositor](../../integrations/pocketchip/wayland/Cargo.toml) based on
-[Anvil](https://github.com/Smithay/smithay/tree/master/anvil). The installer,
-release workspace and normal Xorg startup are unchanged. This prototype targets
-the Debian 13 PocketCHIP with the panel on `card0`, Lima on `renderD128` and
-the distribution's `pocketchip` XKB layout and resistive touch calibration.
-
-Build from the repository root with the ARM hard-float linker and target
-pkg-config paths configured. Alongside the shell dependencies, supply ARM
-development libraries for GBM, DRM, libseat, libudev, libinput and xkbcommon.
-Use the same private Cargo output directories for both commands.
-
-```sh
-cargo build --locked --workspace --target armv7-unknown-linux-gnueabihf
-cargo build --locked --manifest-path integrations/pocketchip/wayland/Cargo.toml --target armv7-unknown-linux-gnueabihf
-```
-
-Keep `vitrallis-wayland`, `vitrallis` and the three `vitrallis-*` apps together
-in a private temporary directory on the device. Run as the normal user with a
-fresh temporary HOME, TMPDIR and mode-0700 XDG_RUNTIME_DIR. If libseat is
-absent, supply the matching Debian armhf `libseat.so.1` via a process-local
-`LD_LIBRARY_PATH`. Both modes start the sibling shell using SDL Wayland and
-request hardware rendering. Close the shell to end the session.
-
-- `./vitrallis-wayland --headless` renders offscreen without acquiring a seat.
-  Use the logged WAYLAND_DISPLAY and the same runtime directory for additional
-  clients with `SDL_VIDEODRIVER=wayland VITRALLIS_SESSION=wayland`. Check
-  `./vitrallis --renderer hardware --graphics-test` and each app's
-  `--renderer hardware --smoke-test`. Offscreen results cannot establish panel
-  orientation, physical input or frame pacing.
-- Reserve `./vitrallis-wayland --drm` for an exclusive, active local VT with
-  libseat access and no other display owner. Verify logind ignores the power
-  key or use `systemd-inhibit --what=handle-power-key` around the command.
-  The session exits on seat loss. X11 utilities and XWayland are out of scope.
-
-For physical acceptance, check 480×272 scanout, color, orientation, touch at
-all four corners, Fn symbols and function keys. Launch each app from the shell,
-press Home to return, resume it and close it. Compare whole-session PSS, idle
-CPU and frame intervals against Xorg with equivalent builds, the same idle
-interval and the same app sequence. Time first accepted input separately.
+Display sleep uses the saved timeout under `~/.config/vitrallis/screen-timeout`.
+Zero or no preference leaves the panel awake. The first touch or key wakes
+the backlight. The compositor applies the stock resistive-panel calibration.
 
 ## Built-in Fn keyboard
 
@@ -448,7 +290,7 @@ Hold **Fn** with **1–0** for **F1–F10**, **minus** for **F11**, and
 keyboard layout.
 
 Vitrallis translates SDL2's base-key/Right-Alt events on devices identifying as
-`nextthing,pocketchip` under X11 or Wayland. Terminal consumes that Fn modifier instead of
+`nextthing,pocketchip` under Wayland. Terminal consumes that Fn modifier instead of
 prefixing symbols with an Alt/Meta Escape byte. Other hardware keeps its normal
 keyboard behavior. No system keymap is rewritten.
 
@@ -462,25 +304,16 @@ strict workspace Clippy, workspace tests and the ARM release build passed.
 
 ## Default startup and recovery
 
-The installer replaces exactly one standalone PocketHome launch command in
-`~/.config/awesome/rc.lua` with a managed Vitrallis command. The same existing
-startup/Home function now launches Vitrallis, so no second desktop or delayed
-startup timer runs. The original command is recorded inside the managed block.
-The installer checks both configurations with Awesome, preserves permissions
-and surrounding content, and backs up the file with the installation transaction.
-No display-manager, login-shell, autologin or bootloader defaults are replaced.
+The root-owned platform helper validates the stock account and both command
+lines in `/etc/greetd/config.toml`. It changes the initial command to the
+user launcher and the default greeter to a text login. Custom configurations
+are refused. No display service is restarted during setup.
 
-A failed install rolls back the startup change. Reinstalling does not duplicate
-it. Edited or duplicate Vitrallis blocks, missing configurations, symlinks,
-hardlinks and unsafe permissions stop installation for review. A concurrent
-configuration edit is preserved. Missing, ambiguous or unrecognized PocketHome
-launch commands stop installation before platform provisioning.
-
-If Vitrallis fails to start, use SSH or serial login to inspect the bounded
-session log and retry or uninstall. Removal restores the recorded PocketHome
-command only from an exact validated managed block and preserves surrounding
-edits; an edited block is retained for manual review. Do not restore an entire
-old `rc.lua` over later changes.
+**Exit Vitrallis** ends the local session. If startup fails, sign in at the
+text prompt or use SSH or serial to inspect the log. After correcting the
+problem, run `~/.local/share/vitrallis/launch` from the active local console.
+For a damaged generation rerun the matching installer. Offline uninstall uses
+sudo to restore the stock login commands before removing the launcher.
 
 ## Offline removal and recovery
 
@@ -493,11 +326,10 @@ removal; it is never stopped by broad name matching.
 Removal validates the receipt and pending-install receipt, fixed managed paths,
 generation contents and relative pointers under the update lock. Whole-generation
 hashes identify current and OTA-installed builds without following pointers into
-arbitrary directories. Missing/edited generations and modified helper/shortcut
+arbitrary directories. Missing/edited generations and modified helper
 files are preserved. Reconcile an edited session helper before removal; it is
 not executed to stop the session. PocketHome configuration is never read or written.
-Matching desktop/autostart shortcuts are removed and the exact managed startup
-block restores its original PocketHome command. Known incomplete download and
+Known incomplete download and
 binary staging files are removed under the same
 lock. Unknown contents are never recursively erased.
 
@@ -546,6 +378,11 @@ entry point and this checkout's installer/uninstaller have host and fixture
 evidence only ([bootstrap validation](pocketchip/bootstrap-validation.md)); the
 2026-09-12 USB record covers the earlier beta2.6 bundle/helpers on Debian 13.6,
 kernel 6.12.94, 480×272.
+
+Before release, start with stock PocketCHIP OS, run the standard install and
+boot once. Verify the normal account reaches the launcher directly, check
+the completed KMS flip in the log, and confirm Xorg, Awesome, Picom and
+XWayland are absent. A temporary VT handoff does not establish this result.
 
 ## Tor networking
 

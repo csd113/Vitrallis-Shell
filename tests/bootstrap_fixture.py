@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import shlex
-import socket
 import sys
 
 
@@ -15,13 +14,7 @@ class ShellFixture:
         self.commands.mkdir()
         self.home = root / 'home'
         self.home.mkdir()
-        (self.home / '.config/awesome').mkdir(parents=True)
-        (self.home / '.config/awesome/rc.lua').write_text('-- existing desktop startup\n')
         self.uid = 1000
-        self.runtime = root / 'run/user/1000'
-        self.runtime.mkdir(parents=True, mode=0o700)
-        self.bus = socket.socket(socket.AF_UNIX)
-        self.bus.bind(str(self.runtime / 'bus'))
         self.os_release = root / 'os-release'
         self.os_release.write_text('ID=debian\nVERSION_ID="13"\n')
         (root / 'compatible').write_bytes(b'nextthing,pocketchip\0')
@@ -29,14 +22,16 @@ class ShellFixture:
         self.log = root / 'sudo.jsonl'
         self.marker = root / 'packages-installed'
         self.plan = root / 'plan'
-        self.plan.write_text('Inst picom (12.5-1 Debian:13/stable [armhf])\nConf picom (12.5-1 Debian:13/stable [armhf])\n')
+        self.plan.write_text('Inst libseat1 (12.5-1 Debian:13/stable [armhf])\nConf libseat1 (12.5-1 Debian:13/stable [armhf])\n')
         self.env = dict(os.environ, HOME=str(self.home), FIXTURE_ROOT=str(root))
         self.script = source.replace('PATH=/usr/sbin:/usr/bin:/sbin:/bin',
                                      'PATH=' + shlex.quote(str(self.commands)) + ':/usr/bin:/bin')
         for original, replacement in [('/etc/os-release', self.os_release),
                                       ('/sys/firmware/devicetree/base/compatible', root / 'compatible'),
                                       ('/boot/boot.scr', root / 'boot.scr'),
-                                      ('/run/user/', root / 'run/user/')]:
+                                      ('/etc/greetd/config.toml', self.os_release),
+                                      ('/usr/sbin/agreety', self.commands / 'systemctl'),
+                                      ('/tmp/vitrallis-setup.', root / 'vitrallis-setup.')]:
             self.script = self.script.replace(original, str(replacement) + ('/' if original.endswith('/') else ''))
         self.write('id', 'print("1000")')
         self.write('uname', 'print("Linux" if sys.argv[1] == "-s" else "armv7l")')
@@ -49,16 +44,14 @@ elif sys.argv[1] == '--compare-versions':
 ''')
         self.write('getconf', 'print("glibc 2.36")')
         self.write('getent', 'print("chip:x:1000:1000:chip:" + os.environ["HOME"] + ":/bin/bash")')
-        for tool in ('picom', 'dtc', 'fdtoverlay', 'bwrap'):
+        for tool in ('dtc', 'fdtoverlay', 'bwrap'):
             self.write(tool, 'pass')
-        self.write('awesome-client', 'print(\'string "vitrallis-desktop-available"\')')
-        self.write('awesome', 'print("awesome v4.3")')
         self.write('stat', 'print({"%u:%a": "1000:700", "%u": "1000", "%a": "700", "%h": "1"}[sys.argv[2]])')
         self.write('systemctl', 'print("inactive")')
         self.write('df', 'print("Filesystem 1024-blocks Used Available Capacity Mounted on\\nfixture 999999 0 999999 0% /")')
         self.write('dpkg-query', '''
 package = sys.argv[-1]
-if package == 'picom' and not (root / 'packages-installed').exists():
+if package == 'libseat1' and not (root / 'packages-installed').exists():
     sys.exit(1)
 print('install ok installed', end='')
 ''')

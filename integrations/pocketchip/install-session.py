@@ -18,8 +18,8 @@ import sys
 import tempfile
 import time
 
-if sys.version_info < (3, 8):
-    raise SystemExit("Vitrallis installer requires Python 3.8 or newer")
+if sys.version_info < (3, 11):
+    raise SystemExit("Vitrallis installer requires Python 3.11 or newer")
 
 
 # The self-contained remover owns the shared filesystem guards so it remains
@@ -27,7 +27,7 @@ if sys.version_info < (3, 8):
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
-    from uninstall import AWESOME, POCKETHOME_COMMAND, BINARIES, HELPERS, MAGIC, atomic, file_digest, make_directories, pointer, read_file, safe, startup_block, startup_replacement, validate_receipt
+    from uninstall import BINARIES, HELPERS, MAGIC, atomic, file_digest, make_directories, pointer, read_file, safe, configure_session, validate_receipt
 except ImportError as error:
     raise SystemExit('Keep uninstall.py beside install-session.py: ' + str(error)) from error
 
@@ -69,49 +69,34 @@ def preflight():
     sdl.SDL_GetVersion(ctypes.byref(version))
     if (version.major, version.minor, version.patch) < (2, 26, 5):
         raise ValueError('Requires SDL2 2.26.5 or newer')
-    for name in ('python3', 'curl', 'systemctl', 'systemd-run', 'awesome', 'awesome-client', 'picom', 'bwrap'):
+    for name in ('python3', 'curl', 'systemctl', 'loginctl', 'bwrap'):
         if not os.access('/usr/bin/' + name, os.X_OK):
             raise ValueError('Missing runtime prerequisite: /usr/bin/' + name)
-    awesome = subprocess.check_output(['/usr/bin/awesome', '--version'], timeout=5, text=True)
-    if re.search(r'awesome v4\.', awesome) is None:
-        raise ValueError('Requires Awesome 4.x')
+    sdl.SDL_GetVideoDriver.argtypes = [ctypes.c_int]
+    sdl.SDL_GetVideoDriver.restype = ctypes.c_char_p
+    if b'wayland' not in {sdl.SDL_GetVideoDriver(i) for i in range(sdl.SDL_GetNumVideoDrivers())}:
+        raise ValueError('SDL2 lacks the native Wayland video driver')
+    for library in ('libEGL.so.1', 'libGLESv2.so.2', 'libdrm.so.2', 'libgbm.so.1',
+                    'libseat.so.1', 'libinput.so.10', 'libxkbcommon.so.0',
+                    'libwayland-client.so.0', 'libwayland-egl.so.1', 'libwayland-cursor.so.0'):
+        ctypes.CDLL(library)
+    if not Path('/usr/share/X11/xkb/symbols/pocketchip').is_file():
+        raise ValueError('Missing the PocketCHIP keyboard layout')
+    if not os.access('/sys/class/backlight/backlight/bl_power', os.W_OK):
+        raise ValueError('Missing PocketCHIP backlight power control')
     require_stopped_session()
-    graphics_advice()
-
-
-def graphics_advice():
-    """Optional upstream graphics components must never block software installs."""
-    packages = (('libEGL.so.1', 'libegl1 and libegl-mesa0'),
-                ('libGLESv2.so.2', 'libgles2'), ('libdrm.so.2', 'libdrm2'))
-    for library, package in packages:
-        try:
-            ctypes.CDLL(library)
-        except OSError as error:
-            print('Graphics warning: {} unavailable ({}); Debian packages: {}. '
-                  'Mesa DRI drivers are provided by libgl1-mesa-dri. '
-                  'Software rendering remains available.'.format(library, error, package), file=sys.stderr)
-    if not Path('/dev/dri').is_dir():
-        print('Graphics warning: /dev/dri unavailable; installation can continue with software rendering.', file=sys.stderr)
-    print('Optional graphics check from the desktop session after installation: '
-          '~/.local/share/vitrallis/current/vitrallis --graphics-test --renderer auto')
 
 
 def require_stopped_session():
-    uid = os.getuid()
-    runtime = Path('/run/user') / str(uid)
-    directory = runtime.lstat()
-    bus = (runtime / 'bus').lstat()
-    if (not stat.S_ISDIR(directory.st_mode) or directory.st_uid != uid
-            or stat.S_IMODE(directory.st_mode) != 0o700
-            or not stat.S_ISSOCK(bus.st_mode) or bus.st_uid != uid):
-        raise ValueError('No safe desktop user bus; log into the PocketCHIP desktop first')
-    env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime),
-               DBUS_SESSION_BUS_ADDRESS='unix:path=' + str(runtime / 'bus'))
-    state = subprocess.check_output(['/usr/bin/systemctl', '--user', 'show',
-                                     'vitrallis-session.service', '--property=ActiveState', '--value'],
-                                    timeout=5, text=True, env=env).strip()
-    if state not in ('inactive', 'failed'):
-        raise ValueError('Close the existing Vitrallis session before installing')
+    stage = Path.home() / '.local/share/vitrallis/.vitrallis-update'
+    path = stage / 'session'
+    safe(path)
+    if path.exists():
+        with path.open('r') as session:
+            try:
+                fcntl.flock(session, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise ValueError('Exit Vitrallis before installing') from error
 
 
 def atomic_pointer(path, target):
@@ -245,38 +230,9 @@ def load_inputs(source, home):
     return helpers
 
 
-def startup_config(home):
-    """Replace only the existing PocketHome launch; retain the rest of Awesome."""
-    path = home / AWESOME
-    original = read_file(path)
-    mode = stat.S_IMODE(path.stat().st_mode)
-    pattern = re.compile(rb'(?m)^[ \t]*(?P<command>' +
-                         POCKETHOME_COMMAND.pattern.encode() + rb')[ \t]*\r?$')
-    if b'Vitrallis startup' in original:
-        block, _ = startup_replacement(original)
-        if pattern.search(original.replace(block, b'', 1)) is not None:
-            raise ValueError('PocketHome launch remains beside the Vitrallis startup block')
-        return path, original, original, mode
-    matches = list(pattern.finditer(original))
-    if len(matches) != 1:
-        raise ValueError('Expected one standalone PocketHome launch in ' + str(path))
-    match = matches[0]
-    block = startup_block(match['command'].decode('ascii')).encode()
-    content = original[:match.start('command')] + block + original[match.end('command'):]
-    return path, original, content, mode
-
-
-def validate_startup(startup, directory):
-    candidate = directory / 'rc.lua'
-    candidate.write_bytes(startup[2])
-    subprocess.run(['/usr/bin/awesome', '--check', '--config', str(candidate)],
-                   stdin=subprocess.DEVNULL, timeout=5, check=True)
-
-
 def install(bundle, source, home, expected_version=None):
     preflight()
     inputs = load_inputs(source, home)
-    startup = startup_config(home)
     target = home / '.local/share/vitrallis'
     safe(home / '.local/share/vitrallis-backups/.preflight')
     make_directories(target)
@@ -304,9 +260,11 @@ def install(bundle, source, home, expected_version=None):
             generation.mkdir(mode=0o755)
             digest = extract_bundle(bundle, generation)
             verify_versions(generation, expected_version)
-            validate_startup(startup, Path(temporary))
+            receipt = target / 'installed.json'
+            if receipt.exists():
+                validate_receipt(json.loads(read_file(receipt)))
             setup_platform(source)
-            install_locked(generation, digest, home, inputs, startup)
+            install_locked(generation, digest, home, inputs)
 
 
 def setup_platform(source):
@@ -363,7 +321,7 @@ def tor_defaults(home, writes):
     return directories
 
 
-def install_locked(generation, digest, home, inputs, startup):
+def install_locked(generation, digest, home, inputs):
     target = home / '.local/share/vitrallis'
     helpers = inputs
     generations = target / 'generations'
@@ -378,18 +336,10 @@ def install_locked(generation, digest, home, inputs, startup):
     old_previous = pointer(target / 'previous')
     new_pointer = 'generations/' + digest
     launch = target / 'launch'
-    desktop = home / '.local/share/applications/vitrallis.desktop'
     writes = {
         **{target / name: (data, 0o644) for name, data in helpers.items()},
-        launch: (b'#!/bin/sh\nexec /usr/bin/python3 "$HOME/.local/share/vitrallis/vitrallis-session.py" "$@"\n', 0o755),
-        desktop: ((
-            '[Desktop Entry]\nType=Application\nName=Vitrallis\nExec="' + str(launch) +
-            '"\nTerminal=false\nCategories=System;\n').encode(), 0o644),
+        launch: (b'#!/bin/sh\nexec /usr/bin/python3 -I "$HOME/.local/share/vitrallis/vitrallis-session.py" "$@"\n', 0o755),
     }
-    path, original, content, mode = startup
-    if read_file(path) != original or stat.S_IMODE(path.stat().st_mode) != mode:
-        raise ValueError('Awesome configuration changed during installation; retry')
-    writes[path] = (content, mode)
     tor_directories = tor_defaults(home, writes)
     receipt_path = target / 'installed.json'
     safe(receipt_path)
@@ -409,11 +359,6 @@ def install_locked(generation, digest, home, inputs, startup):
         raise ValueError('Malformed installation recovery receipt')
     if recovery_receipt:
         validate_receipt(recovery_receipt)
-    safe(desktop)
-    if desktop.exists():
-        expected = [receipt.get('desktop_sha256'), recovery_receipt.get('desktop_sha256')]
-        if hashlib.sha256(read_file(desktop)).hexdigest() not in expected:
-            raise ValueError('Unmanaged or edited desktop shortcut: ' + str(desktop))
     pending = recovery.get('hashes', {})
     if not isinstance(pending, dict) or any(
             not isinstance(values, list) or any(v is not None and not isinstance(v, str) for v in values)
@@ -426,7 +371,7 @@ def install_locked(generation, digest, home, inputs, startup):
                 raise ValueError('Unmanaged or edited installed file: ' + str(path))
     hashes = {p.name: hashlib.sha256(v[0]).hexdigest()
               for p, v in writes.items() if p.parent == target}
-    hashes['desktop_sha256'] = hashlib.sha256(writes[desktop][0]).hexdigest()
+    hashes['session'] = 'wayland'
     hashes['schema'] = 1
     writes[receipt_path] = (json.dumps(hashes).encode(), 0o600)
     previous = {}
@@ -473,7 +418,7 @@ def install_locked(generation, digest, home, inputs, startup):
         if old_pointer is not None and old_pointer != new_pointer:
             atomic_pointer(target / 'previous', old_pointer)
         atomic_pointer(current_link, new_pointer)
-        marker.unlink()
+        configure_session(True)
     except BaseException:
         if pointer(current_link) == new_pointer and new_pointer != old_pointer:
             if old_pointer is None:
@@ -499,10 +444,11 @@ def install_locked(generation, digest, home, inputs, startup):
             try: directory.rmdir()
             except OSError: pass  # Preserve any concurrent service data.
         raise
+    marker.unlink()
     print('Installed:', target)
     print('Backups:', backup)
     print('Launch:', launch)
-    print('Vitrallis replaces PocketHome at your next login. Uninstall restores PocketHome startup.')
+    print('Next boot starts native Wayland. Exit or startup failure returns to a text login.')
     print('Native bundle SHA256:', digest)
     print('Offline uninstall: python3 "' + str(target / 'uninstall.py') + '"')
 

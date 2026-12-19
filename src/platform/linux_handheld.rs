@@ -123,9 +123,6 @@ impl System for LinuxHandheld {
         {
             eprintln!("level=warn event=battery_saver_recovery message={reason:?}");
         }
-        if let Err(error) = display::restore() {
-            eprintln!("level=warn event=screen_timeout_restore message={error:?}");
-        }
     }
     fn refresh(&mut self) -> Status {
         let mut status = snapshot(&Native);
@@ -164,10 +161,10 @@ impl System for LinuxHandheld {
             return Ok(());
         }
         if let Control::ScreenTimeout(seconds) = control {
-            let result = display::apply(&Native, seconds);
+            let result = display::apply(seconds);
             // Read back even on save failure: the timer may be restored or a
             // committed preference may have an uncertain durability result.
-            status.screen_timeout = display::timeout(&Native);
+            status.screen_timeout = display::timeout();
             return result;
         }
         if let Control::BatterySaver(enabled) = control {
@@ -196,7 +193,7 @@ impl System for LinuxHandheld {
             | Control::Timezone(_)
             | Control::ReadTimezone
             | Control::Radio(_, _) => {}
-            Control::ScreenTimeout(_) => status.screen_timeout = display::timeout(&Native),
+            Control::ScreenTimeout(_) => status.screen_timeout = display::timeout(),
         }
         Ok(())
     }
@@ -250,14 +247,14 @@ fn snapshot(io: &impl Hardware) -> Status {
         hardware: super::hardware::HardwareInfo::default(),
         saver: super::system::Saver::default(),
         ip: ip(io),
-        screen_timeout: display::timeout(io),
+        screen_timeout: display::timeout(),
         timezone: io
             .command("timedatectl", &["show", "--property=Timezone", "--value"])
             .ok()
             .map(|text| text.trim().to_owned())
             .filter(|zone| display::valid_zone(zone)),
         timezones: display::zones(),
-        calibration: Path::new(CALIBRATION).is_file(),
+        calibration: !super::wayland_session() && Path::new(CALIBRATION).is_file(),
         battery,
         charging,
         external_power,
@@ -383,7 +380,7 @@ fn apply(io: &impl Hardware, control: Control) -> Result<(), String> {
         Control::Radio(radio, _) => Err(format!("{} unavailable", radio.label())),
         Control::Volume(_) => Err("Volume unavailable".into()),
         Control::BatterySaver(_) => Err("Battery Saver requires a recovery journal".into()),
-        Control::ScreenTimeout(seconds) => display::apply(io, seconds),
+        Control::ScreenTimeout(seconds) => display::apply(seconds),
         Control::Timezone(_) | Control::ReadTimezone => {
             Err("Time zone requires an available selection".into())
         }

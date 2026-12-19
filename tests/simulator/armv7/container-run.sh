@@ -47,7 +47,7 @@ record() {
 
 # 1. Architecture, dynamic linkage and ABI of the produced executables.
 {
-    for name in vitrallis vitrallis-terminal vitrallis-notepad vitrallis-files arti; do
+    for name in vitrallis vitrallis-terminal vitrallis-notepad vitrallis-files arti vitrallis-wayland; do
         if [ -x "$stage/release/$name" ]; then
             file "$stage/release/$name"
         fi
@@ -190,9 +190,9 @@ if [ -n "$shell_tests" ]; then
                 as_chip "$umask_value" "$stage/tests/$shell_tests" "$filter"
         done
     done
-    # The real five-executable ARM bundle through the production unpack,
+    # The real six-executable ARM bundle through the production unpack,
     # verification and generation-commit path (skipped when Arti is disabled).
-    bundle="$stage/release-assets/vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-v2.vtrbundle"
+    bundle="$stage/release-assets/vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-wayland-v2.vtrbundle"
     if [ -f "$bundle" ]; then
         record "release bundle upgrade probe" "$results/logs/bundle-probe.log" \
             as_chip 002 env \

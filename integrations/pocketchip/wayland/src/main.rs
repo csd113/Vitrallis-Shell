@@ -35,6 +35,19 @@ const SIZE: (i32, i32) = (480, 272);
 
 fn main() -> Result<()> {
     let native = match env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [mode] if mode == "--version" => {
+            let version = include_str!("../../../../Cargo.toml")
+                .split_once("[workspace.package]")
+                .and_then(|(_, package)| {
+                    package
+                        .lines()
+                        .take_while(|line| !line.starts_with('['))
+                        .find_map(|line| line.strip_prefix("version = \"")?.strip_suffix('"'))
+                })
+                .ok_or("missing shell workspace version")?;
+            println!("vitrallis-wayland {version}");
+            return Ok(());
+        }
         [mode] if mode == "--drm" => true,
         [mode] if mode == "--headless" => false,
         _ => return Err("usage: vitrallis-wayland --headless | --drm".into()),
@@ -60,7 +73,18 @@ fn main() -> Result<()> {
         let Ok(peer) = smithay::reexports::rustix::net::sockopt::socket_peercred(&stream) else {
             return;
         };
+        let group = fs::read_to_string(format!("/proc/{}/stat", peer.pid.as_raw_pid()))
+            .ok()
+            .and_then(|stat| {
+                stat.rsplit_once(')')?
+                    .1
+                    .split_whitespace()
+                    .nth(2)?
+                    .parse()
+                    .ok()
+            });
         let client = ClientState {
+            group,
             shell: u32::try_from(peer.pid.as_raw_pid()) == Ok(state.shell_pid),
             ..Default::default()
         };
@@ -75,6 +99,25 @@ fn main() -> Result<()> {
         |_, _, _| Ok(PostAction::Continue),
     )?;
 
+    // Use the private logind runtime directory; clients identify their own
+    // process group through SO_PEERCRED when opening the Wayland connection.
+    let endpoint = runtime.join(format!("vitrallis-focus-{}", std::process::id()));
+    let control = std::os::unix::net::UnixDatagram::bind(&endpoint)?;
+    control.set_nonblocking(true)?;
+    handle.insert_source(
+        Generic::new(control, Interest::READ, PollMode::Level),
+        |_, socket, state| {
+            let mut request = [0; 6];
+            if let Ok((5, peer)) = socket.recv_from(&mut request) {
+                let [action, a, b, c, d, _] = request;
+                let found =
+                    action <= 1 && state.application(u32::from_le_bytes([a, b, c, d]), action == 1);
+                let _ = socket.send_to_addr(&[u8::from(found)], &peer);
+            }
+            Ok(PostAction::Continue)
+        },
+    )?;
+    let idle = input::Idle::new(native)?;
     let mut seats = SeatState::new();
     let mut seat = seats.new_wl_seat(&dh, "seat0");
     let keyboard = seat.add_keyboard(
@@ -114,6 +157,11 @@ fn main() -> Result<()> {
     let mut shell = launch
         .args(["--renderer", "hardware"])
         .env_remove("DISPLAY")
+        .env_remove("XAUTHORITY")
+        .env("XDG_SESSION_TYPE", "wayland")
+        .env("GDK_BACKEND", "wayland")
+        .env("QT_QPA_PLATFORM", "wayland")
+        .env("VITRALLIS_FOCUS", &endpoint)
         .env_remove("WAYLAND_SOCKET")
         .env("WAYLAND_DISPLAY", &socket)
         .env("SDL_VIDEODRIVER", "wayland")
@@ -133,6 +181,7 @@ fn main() -> Result<()> {
         keyboard,
         touch,
         screen,
+        idle,
         output,
         shell_pid: shell.id(),
         mapped: Vec::new(),
@@ -151,6 +200,10 @@ fn main() -> Result<()> {
             server.dispatch_clients(&mut state)?;
             state.present(start.elapsed())?;
             server.flush_clients()?;
+            if !state.screen.ready && start.elapsed() > Duration::from_secs(20) {
+                return Err("no completed KMS page flip within 20 seconds".into());
+            }
+            state.idle.tick()?;
             if let Some(status) = shell.try_wait()? {
                 return if status.success() {
                     Ok(())
@@ -164,5 +217,6 @@ fn main() -> Result<()> {
         shell.kill()?;
         shell.wait()?;
     }
+    let _ = fs::remove_file(endpoint);
     result
 }

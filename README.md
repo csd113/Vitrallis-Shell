@@ -68,8 +68,8 @@ It contains the shell, Terminal, Notepad, Files and the shared Arti executable.
 See the [changelog](docs/releases.md#104--reliability-hardening-release) for the
 reliability hardening in this release.
 
-**PocketCHIP setup requires Debian 12 or 13 ARMv7 hard-float (`armhf`), the existing
-Awesome 4/PocketHome desktop, a systemd user session and sudo access. Original
+**PocketCHIP setup requires Debian 12 or 13 ARMv7 hard-float (`armhf`), the stock
+greetd login on VT7, systemd-logind and sudo access. Original
 Jessie is unsupported.** Keep at least 128 MiB free on the system, home and
 temporary filesystems; missing packages may need more. Save your work and exit
 any running Vitrallis session before setup.
@@ -86,25 +86,26 @@ prerequisites, system changes and recovery procedure.
 (set -eu; PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH; umask 077; vitrallis_setup=$(mktemp -d /tmp/vitrallis-entry.XXXXXXXX); trap 'rm -rf "$vitrallis_setup"' 0; trap 'exit 130' 1 2 15; curl -q -fSL --proto '=https' --proto-redir '=https' --max-redirs 5 --connect-timeout 10 --max-time 30 --max-filesize 262144 https://raw.githubusercontent.com/csd113/Vitrallis-Shell/main/integrations/pocketchip/bootstrap.sh -o "$vitrallis_setup/bootstrap.sh"; sh "$vitrallis_setup/bootstrap.sh")
 ```
 
-Setup replaces PocketHome's launch command with Vitrallis at login. PocketHome
-does not run behind the shell. Uninstall restores its original launch command;
-SSH and serial login remain available for recovery.
+The development build starts native Wayland directly through greetd. The
+public installer above tracks main and published releases. It will pick up
+this change when both are available. Remove a previous desktop integration
+with its matching uninstaller before switching.
 
 ## First launch and controls
 
-Reboot after setup to start Vitrallis in place of PocketHome. It starts
-automatically at subsequent desktop logins. For later launches within that
-session, use `~/.local/share/vitrallis/launch` or the Home key.
+After setup, save your work and reboot when ready. Startup failure or exit
+returns to a text login. From the active local console, run
+`~/.local/share/vitrallis/launch` to start another session.
 
 | Action | Control |
 | --- | --- |
 | Select an app | Arrow keys |
 | Open or resume it | Enter, click, or tap |
 | Change page | Page Up / Page Down or header arrows |
-| Return from an app | Home in a supervised session |
+| Return from an app | Short press of PocketCHIP Power |
 | Manage shortcuts and folders | **Manage [F10]**; F2 adds a shortcut |
 | Navigate native dialogs | Tab or Left/Right, then Enter; Escape cancels |
-| Leave Vitrallis for Awesome | **Exit Vitrallis** in a supervised session |
+| Return to text login | **Exit Vitrallis** in a supervised session |
 | Update or restore the native build | System Settings → Software Updates |
 
 Returning Home backgrounds an app. Apps stay open by default; **Settings →
@@ -168,6 +169,6 @@ provenance; MIT does not relicense those items.
 python3 "$HOME/.local/share/vitrallis/uninstall.py"
 ```
 
-Add `--dry-run` to inspect first. Add `--purge` to also remove the default Vitrallis preferences and session logs; deletion requires typing `PURGE`. Purge still keeps `~/Documents/Vitrallis/Apps` and `AppData`, saves, App Center transaction backups, installation backups, user documents, system packages, and the original desktop. Custom XDG locations and edited or unrecognized files are preserved. Matching shortcuts are removed and the exact managed startup block restores its original PocketHome command, preserving surrounding configuration edits.
+Add `--dry-run` to inspect first. Add `--purge` to also remove the default Vitrallis preferences and session logs; deletion requires typing `PURGE`. Purge still keeps `~/Documents/Vitrallis/Apps` and `AppData`, saves, App Center transaction backups, installation backups, user documents, system packages, and the original desktop. Custom XDG locations and edited or unrecognized files are preserved. Removal uses sudo to restore the stock greetd login commands.
 
 A tiny update lock remains for safe concurrency. After successful removal the uninstaller itself is gone; running the line again reports a missing script and changes nothing. For interrupted or partial installs, retained paths, and the local recovery command, see [offline removal and recovery](docs/devices/pocketchip.md#offline-removal-and-recovery).

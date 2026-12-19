@@ -37,6 +37,7 @@ class Uninstaller(unittest.TestCase):
         self.output = io.StringIO()
         self.addCleanup(patch.stopall)
         patch.object(u, 'session', return_value=False).start()
+        self.configure = patch.object(u, 'configure_session').start()
         self.install()
         # Match the installed CLI's location so recovery copies fixture-owned
         # helpers, including in containers whose checkout belongs to the host.
@@ -84,37 +85,12 @@ class Uninstaller(unittest.TestCase):
         self.assertEqual(snapshot(), before)
         u.session.assert_called_once_with(self.home, True)
 
-    def test_edited_helpers_shortcuts_and_matching_autostart(self):
+    def test_edited_helper_preserved_at_session_removal(self):
         helper = self.target / 'launch'
         helper.write_text('# user launcher')
-        desktop = self.home / u.DESKTOP
-        autostart = self.home / u.AUTOSTART
-        autostart.parent.mkdir(parents=True)
-        autostart.write_bytes(desktop.read_bytes())
-        desktop.write_text('edited shortcut')
         self.remove()
         self.assertEqual(helper.read_text(), '# user launcher')
-        self.assertEqual(desktop.read_text(), 'edited shortcut')
-        self.assertFalse(autostart.exists())
-
-    def test_managed_startup_removes_only_exact_block(self):
-        path = self.home / u.AWESOME
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text('before\n' + u.startup_block('awful.spawn.with_shell("pocket-home")') + '\nafter user edits\n')
-        self.remove()
-        self.assertEqual(path.read_text(), 'before\nawful.spawn.with_shell("pocket-home")\nafter user edits\n')
-
-    def test_edited_startup_and_menu_entries_are_preserved(self):
-        path = self.home / u.AWESOME
-        path.parent.mkdir(parents=True, exist_ok=True)
-        edited = u.startup_block('awful.spawn.with_shell("pocket-home")').replace('spawn({', 'spawn_changed({')
-        path.write_text(edited)
-        config = json.loads(self.config.read_bytes())
-        config['pages'][0]['items'][-1]['custom'] = 1
-        self.config.write_text(json.dumps(config))
-        self.remove()
-        self.assertEqual(path.read_text(), edited)
-        self.assertEqual(json.loads(self.config.read_bytes()), config)
+        self.configure.assert_called_once_with(False)
 
     def test_arbitrary_pointers_and_file_symlinks_fail_before_stopping(self):
         pointer = self.target / 'current'
@@ -165,15 +141,13 @@ class Uninstaller(unittest.TestCase):
             u.main()
             self.assertTrue(remove.call_args.args[2])
 
-    def test_write_failure_rolls_back_owned_files_and_startup_block(self):
-        owned_config = self.home / u.AWESOME
-        owned_config.parent.mkdir(parents=True, exist_ok=True)
-        owned_config.write_text('before\n' + u.startup_block('awful.spawn.with_shell("pocket-home")') + '\nafter\n')
+    def test_write_failure_rolls_back_owned_files_and_launcher(self):
+        owned_config = self.target / 'launch'
         before = owned_config.read_bytes()
         real = u.atomic
         failed = []
         def fail(path, *args):
-            if path == owned_config and not failed:
+            if path.name == "journal.json" and not owned_config.exists() and not failed:
                 failed.append(True)
                 raise OSError('injected full disk')
             return real(path, *args)
@@ -245,13 +219,11 @@ class Uninstaller(unittest.TestCase):
         self.assertEqual(self.config.read_text(), 'broken user config')
 
     def test_recovery_preserves_later_edits_and_leaves_journal(self):
-        owned_config = self.home / u.AWESOME
-        owned_config.parent.mkdir(parents=True, exist_ok=True)
-        owned_config.write_text('before\n' + u.startup_block('awful.spawn.with_shell("pocket-home")') + '\nafter\n')
+        owned_config = self.target / 'launch'
         real = u.atomic
         def fail(path, *args):
-            if path == owned_config:
-                path.write_text('later user edit')
+            if path.name == "journal.json" and not owned_config.exists():
+                owned_config.write_text('later user edit')
                 raise OSError('injected error')
             return real(path, *args)
         with patch.object(u, 'atomic', side_effect=fail), self.assertRaisesRegex(ValueError, 'Later edit'):
@@ -292,6 +264,7 @@ class Uninstaller(unittest.TestCase):
         code = "import runpy, sys; from unittest.mock import patch; " + \
                "sys.argv = sys.argv[1:]; " + \
                "guard = patch('os.geteuid', return_value=1000); guard.start(); " + \
+               "patch('subprocess.run').start(); " + \
                "runpy.run_path(sys.argv[0], run_name='__main__')"
         result = subprocess.run([sys.executable, '-c', code, str(entry)],
                                 env=dict(os.environ, HOME=str(self.home)),

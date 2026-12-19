@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import pwd
 from pathlib import Path
 import re
 import stat
@@ -18,7 +19,7 @@ import tempfile
 sys.dont_write_bytecode = True
 
 
-BINARIES = ('vitrallis', 'vitrallis-terminal', 'vitrallis-notepad', 'vitrallis-files', 'arti')
+BINARIES = ('vitrallis', 'vitrallis-terminal', 'vitrallis-notepad', 'vitrallis-files', 'arti', 'vitrallis-wayland')
 MAGIC = b'VITRALLIS-BUNDLE'
 HELPERS = ('install-session.py', 'uninstall.py', 'vitrallis-session.py', 'platform-setup.py', 'media-setup.py')
 
@@ -131,37 +132,19 @@ def file_digest(path):
 
 
 BASE = Path('.local/share/vitrallis')
-DESKTOP = Path('.local/share/applications/vitrallis.desktop')
-AUTOSTART = Path('.config/autostart/vitrallis.desktop')
-AWESOME = Path('.config/awesome/rc.lua')
-POCKETHOME_COMMAND = re.compile(
-    r"""awful\.spawn(?:\.with_shell)?\((?P<quote>['"])pocket-home(?P=quote)(?:,[ \t]*false)?\)""")
-STARTUP = """-- BEGIN Vitrallis startup
--- Replaces: @POCKETHOME_COMMAND@
-require('awful').spawn({os.getenv('HOME') .. '/.local/share/vitrallis/launch'}, false)
--- END Vitrallis startup"""
 PURGE = (BASE / 'session.log', BASE / 'session.log.1',
          Path('.config/vitrallis/screen-timeout'), Path('.config/vitrallis/app-center.json'))
 HEX = re.compile(r'[0-9a-f]{64}')
 INSTALL_STAGE = re.compile(r'install-[a-z0-9_]{8}')
-MAX_BUNDLE = 320 * 1024 * 1024 + 216
+MAX_BUNDLE = 384 * 1024 * 1024 + 256
 
 
-def startup_block(command):
-    if not isinstance(command, str) or POCKETHOME_COMMAND.fullmatch(command) is None:
-        raise ValueError('Unrecognized PocketHome launch command')
-    return STARTUP.replace('@POCKETHOME_COMMAND@', command)
-
-
-def startup_replacement(content):
-    pattern = re.escape(STARTUP.encode()).replace(
-        re.escape(b'@POCKETHOME_COMMAND@'), rb'(?P<command>[^\r\n]{1,256})')
-    matches = list(re.finditer(pattern, content))
-    if len(matches) != 1 or content.count(b'Vitrallis startup') != 2:
-        raise ValueError('Edited or duplicate Vitrallis startup block')
-    command = matches[0]['command'].decode('ascii')
-    block = startup_block(command).encode()
-    return block, command.encode()
+def configure_session(enable):
+    """Only the root-owned platform helper may change the login command."""
+    user = pwd.getpwuid(os.getuid()).pw_name
+    subprocess.run(['/usr/bin/sudo', '--', '/usr/bin/python3', '-I',
+                    '/usr/libexec/vitrallis-pocketchip-gpu.py',
+                    '--enable-session' if enable else '--disable-session', user], check=True)
 
 
 def exists(path):
@@ -187,13 +170,11 @@ def fingerprint(path):
     return {'sha256': digest.hexdigest(), 'mode': stat.S_IMODE(info.st_mode)}
 
 
-def allowed(relative, replacement):
+def allowed(relative):
     path = Path(relative)
     if path.is_absolute() or path.as_posix() != relative or '..' in path.parts:
         return False
-    if replacement is not None:
-        return path == AWESOME
-    if path in (DESKTOP, AUTOSTART) + PURGE:
+    if path in PURGE:
         return True
     if path.parent == BASE:
         return path.name in HELPERS + ('launch', 'installed.json', '.installation-pending',
@@ -221,7 +202,9 @@ def load_receipt(path):
 def validate_receipt(receipt):
     if not isinstance(receipt, dict) or receipt.get('schema') != 1:
         raise ValueError('Invalid installation receipt')
-    for name in HELPERS + ('launch', 'desktop_sha256'):
+    if receipt.get('session') != 'wayland':
+        raise ValueError('Remove the previous desktop installation with its own uninstaller first')
+    for name in HELPERS + ('launch',):
         if not isinstance(receipt.get(name), str) or HEX.fullmatch(receipt[name]) is None:
             raise ValueError('Invalid receipt digest: ' + name)
     return receipt
@@ -247,16 +230,15 @@ def plan(home, purge=False):
             raise ValueError('Missing installation receipt; refusing to guess ownership')
         return []
     actions = []
-    def add(path, replacement=None, expected=None):
+    def add(path, expected=None):
         before = fingerprint(path)
         if expected is not None and before != expected:
             raise ValueError('File changed during removal planning: ' + str(path))
         if before is not None:
             relative = path.relative_to(home).as_posix()
-            if not allowed(relative, replacement):
+            if not allowed(relative):
                 raise ValueError('Unexpected managed path: ' + relative)
-            actions.append({'path': relative, 'before': before,
-                            'replacement': replacement.hex() if replacement is not None else None})
+            actions.append({'path': relative, 'before': before})
     def managed(path, digests):
         before = fingerprint(path)
         if before is not None:
@@ -266,21 +248,6 @@ def plan(home, purge=False):
                 print('Preserving edited or unmanaged file:', path)
     for name in HELPERS + ('launch',):
         managed(target / name, [r[name] for r in receipts])
-    for relative in (DESKTOP, AUTOSTART):
-        managed(home / relative, [r['desktop_sha256'] for r in receipts])
-    awesome = home / AWESOME
-    if exists(awesome):
-        original = read_file(awesome)
-        if b'Vitrallis startup' in original:
-            try:
-                block, command = startup_replacement(original)
-            except (ValueError, UnicodeError):
-                print('Preserving edited startup block:', awesome)
-                block = None
-            if block is not None:
-                expected = {'sha256': hashlib.sha256(original).hexdigest(),
-                            'mode': stat.S_IMODE(awesome.stat().st_mode)}
-                add(awesome, original.replace(block, command, 1), expected)
     generations = target / 'generations'
     safe(generations / '.path-check')
     if generations.exists():
@@ -291,10 +258,7 @@ def plan(home, purge=False):
                 print('Preserving unrecognized generation:', generation)
                 continue
             whole = hashlib.sha256(MAGIC)
-            # Retained beta3/beta3.9/transition generations contain four files;
-            # include Arti when present and still verify the exact bundle digest.
-            names = BINARIES if exists(generation / 'arti') else BINARIES[:4]
-            paths = [generation / name for name in names]
+            paths = [generation / name for name in BINARIES]
             expected_files = {}
             if any(not exists(path) for path in paths):
                 print('Preserving incomplete generation:', generation)
@@ -336,15 +300,8 @@ def session(home, dry_run):
     source = helper_directory(home) / 'vitrallis-session.py'
     safe(source)
     if not source.exists():
-        # A failed initial install may have written the uninstaller before its
-        # session helper. Without that helper only a proven absent unit is safe.
-        with tempfile.TemporaryFile() as output:
-            subprocess.run(['/usr/bin/systemctl', '--user', 'show', 'vitrallis-session.service',
-                            '--property=LoadState', '--value'], stdin=subprocess.DEVNULL,
-                           stdout=output, stderr=output, timeout=8, check=True)
-            output.seek(0)
-            if output.read(128).strip() != b'not-found':
-                raise ValueError('Session helper missing; cannot safely stop an existing unit')
+        if exists(home / BASE / '.vitrallis-update/session'):
+            raise ValueError('Session helper missing; cannot verify session ownership')
         return False
     receipt = load_receipt(home / BASE / 'installed.json')
     if receipt is not None and hashlib.sha256(read_file(source)).hexdigest() != receipt['vitrallis-session.py']:
@@ -368,16 +325,12 @@ def validate_journal(value):
         raise ValueError('Invalid removal journal')
     seen = set()
     for action in value['actions']:
-        if not isinstance(action, dict) or set(action) != {'path', 'before', 'replacement'}:
+        if not isinstance(action, dict) or set(action) != {'path', 'before'}:
             raise ValueError('Invalid removal action')
-        path, before, replacement = action['path'], action['before'], action['replacement']
-        if not isinstance(path, str) or not allowed(path, replacement) or path in seen:
+        path, before = action['path'], action['before']
+        if not isinstance(path, str) or not allowed(path) or path in seen:
             raise ValueError('Unsafe removal journal path')
         seen.add(path)
-        if replacement is not None:
-            if not isinstance(replacement, str) or len(replacement) > 4 * 1024 * 1024:
-                raise ValueError('Invalid replacement data')
-            bytes.fromhex(replacement)
         if not isinstance(before, dict):
             raise ValueError('Invalid removal fingerprint')
         if 'link' in before:
@@ -412,10 +365,7 @@ def restore(home, transaction, journal):
         elif fingerprint(saved) != action['before']:
             raise ValueError('Modified removal backup')
         current = fingerprint(path)
-        replacement = action['replacement']
-        after = None if replacement is None else {'sha256': hashlib.sha256(bytes.fromhex(replacement)).hexdigest(),
-                                                   'mode': action['before']['mode']}
-        if current is not None and current not in (after, action['before']):
+        if current is not None and current != action['before']:
             raise ValueError('Later edit prevents removal recovery: ' + str(path))
         os.replace(saved, path)
         sync(path.parent)
@@ -468,8 +418,6 @@ def execute(home, transaction, actions):
             os.replace(path, transaction / str(index))
             sync(path.parent)
             sync(transaction)
-            if action['replacement'] is not None:
-                atomic(path, bytes.fromhex(action['replacement']), action['before']['mode'])
         journal['state'] = 'committed'
         atomic(transaction / 'journal.json', json.dumps(journal).encode(), 0o600)
     except BaseException:
@@ -519,18 +467,25 @@ def uninstall(home, dry_run=False, purge=False):
                 cleanup(transaction, journal, committed=True)
         actions = plan(home, purge)
         for action in actions:
-            print(('Would update: ' if action['replacement'] is not None else 'Would remove: ') + str(home / action['path']))
+            print('Would remove: ' + str(home / action['path']))
         if not actions:
             print('No managed installation files remain.')
             return
         print('Warning: stopping Vitrallis closes its owned apps. Save unsaved work first.')
+        print('Restore stock greetd startup for the next login (requires sudo).')
         if dry_run:
             session(home, True)
             return
         if any(Path(a['path']) not in {BASE / name for name in ('install-session.py', 'uninstall.py', 'installed.json')}
                for a in actions):
             session(home, False)
-        execute(home, transaction, actions)
+        configure_session(False)
+        try:
+            execute(home, transaction, actions)
+        except BaseException:
+            if exists(target / 'launch') and exists(target / 'current'):
+                configure_session(True)
+            raise
         # Empty managed directories only; unknown files are deliberately retained.
         staging_parents = set()
         for action in actions:

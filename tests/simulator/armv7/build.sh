@@ -10,12 +10,13 @@ mkdir -p /target/armv7-stage
 
 cargo build --locked --release --workspace --all-features \
     --target armv7-unknown-linux-gnueabihf
+cargo build --locked --release --manifest-path integrations/pocketchip/wayland/Cargo.toml --target armv7-unknown-linux-gnueabihf
 cargo test --locked --no-run --workspace --all-features \
     --target armv7-unknown-linux-gnueabihf \
     --message-format=json | python3 /opt/stage-tests.py
 
 mkdir -p /target/armv7-stage/release
-for name in vitrallis vitrallis-terminal vitrallis-notepad vitrallis-files; do
+for name in vitrallis vitrallis-terminal vitrallis-notepad vitrallis-files vitrallis-wayland; do
     install -m 755 "/target/armv7-unknown-linux-gnueabihf/release/$name" \
         "/target/armv7-stage/release/$name"
 done

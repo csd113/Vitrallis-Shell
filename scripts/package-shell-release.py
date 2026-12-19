@@ -19,6 +19,7 @@ TARGETS = {'x86_64-unknown-linux-gnu': (2, 62),
            'aarch64-unknown-linux-gnu': (2, 183),
            'armv7-unknown-linux-gnueabihf': (1, 40)}
 BINARIES = ('vitrallis', 'vitrallis-terminal', 'vitrallis-notepad', 'vitrallis-files', 'arti')
+ARM_BINARIES = BINARIES + ('vitrallis-wayland',)
 MAGIC = b'VITRALLIS-BUNDLE'
 ROOT = Path(__file__).resolve().parents[1]
 SESSION_HELPERS = ('bootstrap.py', 'install-session.py', 'uninstall.py', 'vitrallis-session.py', 'platform-setup.py', 'media-setup.py')
@@ -42,7 +43,7 @@ def arti_contract():
 def inventory(directory, target, version, runner):
     entries = []
     elf_class, machine = TARGETS[target]
-    for name in BINARIES:
+    for name in (ARM_BINARIES if target == 'armv7-unknown-linux-gnueabihf' else BINARIES):
         binary = directory / name
         if binary.is_symlink() or not binary.is_file() or not 64 <= binary.stat().st_size <= 64 * 1024 * 1024:
             raise ValueError('Missing or invalid bundled executable: ' + name)
@@ -102,7 +103,8 @@ def package(directory, target, output, tag, runner=None):
         raise ValueError('Output directory already exists; refusing to overwrite release artifacts')
     notices = release_notices()
     entries = inventory(directory, target, version, runner)
-    name = 'vitrallis-' + target + '-glibc2.36-v2.vtrbundle'
+    session = '-wayland' if target == 'armv7-unknown-linux-gnueabihf' else ''
+    name = 'vitrallis-' + target + '-glibc2.36' + session + '-v2.vtrbundle'
     output = output.absolute()
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.vitrallis-release-', dir=output.parent) as temporary:

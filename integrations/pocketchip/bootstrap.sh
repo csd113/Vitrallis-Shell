@@ -11,7 +11,7 @@ fail() { printf '%s\n' "Vitrallis setup: $*" >&2; exit 1; }
 [ "$(id -u)" -ne 0 ] || fail 'Run as your normal desktop user, without sudo.'
 [ "$(id -u)" -ge 1000 ] || fail 'Run as your normal desktop user, not a system account.'
 [ "$(uname -s)" = Linux ] || fail 'Requires a PocketCHIP running Debian 12 or 13.'
-for vitrallis_tool in dpkg dpkg-query getconf getent cut stat sed tr grep awk systemctl df awesome awesome-client sudo mktemp; do
+for vitrallis_tool in dpkg dpkg-query getconf getent cut stat sed tr grep awk systemctl df sudo mktemp; do
     command -v "$vitrallis_tool" >/dev/null || fail "Missing system prerequisite: $vitrallis_tool."
 done
 case "$(uname -m)" in armv7l|armv8l) ;; *) fail 'Requires 32-bit ARMv7 Linux.' ;; esac
@@ -26,32 +26,25 @@ case "$vitrallis_debian" in ''|*[!0-9]*) fail 'Cannot identify the Debian releas
 case "$vitrallis_debian" in 12|13) ;; *) fail 'Requires Debian 12 or 13; original Jessie and unvalidated releases are unsupported.' ;; esac
 tr '\000' '\n' < /sys/firmware/devicetree/base/compatible | grep -qx 'nextthing,pocketchip' || fail 'Requires a PocketCHIP.'
 command -v sudo >/dev/null || fail 'sudo must be configured for your desktop account first.'
-command -v awesome-client >/dev/null || fail 'Requires the existing Awesome desktop.'
-awesome --version | grep -q '^awesome v4\.' || fail 'Requires the existing Awesome 4 desktop.'
+systemctl is-enabled --quiet greetd.service || fail 'Requires the stock enabled greetd login service.'
+[ -r /etc/greetd/config.toml ] && [ -x /usr/sbin/agreety ] || fail 'Missing stock PocketCHIP greetd configuration or text greeter.'
 [ -r /boot/boot.scr ] || fail 'Requires the supported CHIP flash-kernel boot layout.'
 vitrallis_uid=$(id -u)
 vitrallis_home=$(getent passwd "$vitrallis_uid" | cut -d: -f6)
 [ -n "$vitrallis_home" ] && [ "$HOME" = "$vitrallis_home" ] || fail 'HOME must be your normal desktop account home directory.'
-for vitrallis_path in "$HOME" "$HOME/.config" "$HOME/.config/awesome" "$HOME/.config/awesome/rc.lua"; do
+for vitrallis_path in "$HOME"; do
     [ ! -L "$vitrallis_path" ] && [ "$(stat -c '%u' "$vitrallis_path")" = "$vitrallis_uid" ] || fail "Unsafe desktop configuration: $vitrallis_path."
     vitrallis_mode=$(stat -c '%a' "$vitrallis_path")
     case "$vitrallis_mode" in [0-7][0-7][0-7]) ;; *) fail "Unsafe desktop permissions: $vitrallis_path." ;; esac
     case "$vitrallis_mode" in ?[2367]?|??[2367]) fail "Writable by other users: $vitrallis_path." ;; esac
 done
-[ -f "$HOME/.config/awesome/rc.lua" ] && [ "$(stat -c '%h' "$HOME/.config/awesome/rc.lua")" = 1 ] || fail 'Requires an existing single-link Awesome configuration.'
-awesome --check --config "$HOME/.config/awesome/rc.lua" || fail 'The existing Awesome configuration failed its syntax check.'
-vitrallis_runtime=/run/user/$vitrallis_uid
-[ "$(stat -c '%u:%a' "$vitrallis_runtime")" = "$vitrallis_uid:700" ] && [ ! -L "$vitrallis_runtime" ] || fail 'Log into the PocketCHIP desktop first; its private user runtime is unavailable.'
-[ -S "$vitrallis_runtime/bus" ] && [ "$(stat -c '%u' "$vitrallis_runtime/bus")" = "$vitrallis_uid" ] && [ ! -L "$vitrallis_runtime/bus" ] || fail 'The desktop user bus is unavailable; log into the device desktop first.'
-vitrallis_state=$(env -i PATH="$PATH" XDG_RUNTIME_DIR="$vitrallis_runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$vitrallis_runtime/bus" systemctl --user show vitrallis-session.service --property=ActiveState --value) || fail 'Cannot contact your desktop user manager. Log into the device desktop first.'
-case "$vitrallis_state" in inactive|failed) ;; *) fail 'Save your work and exit Vitrallis before installing.' ;; esac
 for vitrallis_path in / "$HOME" /tmp; do
     df -Pk "$vitrallis_path" | awk 'END {exit !($4 >= 131072)}' || fail "Keep at least 128 MiB free on $vitrallis_path."
 done
 vitrallis_tmp=$(mktemp -d /tmp/vitrallis-setup.XXXXXXXX)
 trap 'rm -rf "$vitrallis_tmp"' 0
 trap 'exit 130' 1 2 15
-vitrallis_packages='curl ca-certificates python3 libsdl2-2.0-0 libdbus-1-3 picom device-tree-compiler python3-tk python3-venv python3-packaging bubblewrap'
+vitrallis_packages='curl ca-certificates python3 libsdl2-2.0-0 libdbus-1-3 libseat1 libinput10 libudev1 libegl1 libegl-mesa0 libgbm1 libdrm2 libgles2 libgl1-mesa-dri libwayland-client0 libwayland-egl1 libwayland-cursor0 libxkbcommon0 xkb-data device-tree-compiler python3-venv python3-packaging bubblewrap'
 vitrallis_missing=''
 for vitrallis_package in $vitrallis_packages; do
     if [ "$(dpkg-query -W -f='${Status}' "$vitrallis_package" 2>/dev/null || :)" != 'install ok installed' ]; then
@@ -108,9 +101,9 @@ for vitrallis_package in $vitrallis_packages; do
     [ "$(dpkg-query -W -f='${Status}' "$vitrallis_package" 2>/dev/null || :)" = 'install ok installed' ] || fail "Prerequisite verification failed: $vitrallis_package."
 done
 python3 -I -c '
-import ctypes, sys, tkinter, venv, ensurepip, packaging
-if sys.version_info < (3, 8):
-    sys.exit("Requires Python 3.8+")
+import ctypes, sys, venv, ensurepip, packaging
+if sys.version_info < (3, 11):
+    sys.exit("Requires Python 3.11+")
 version = (ctypes.c_ubyte * 3)()
 sdl = ctypes.CDLL("libSDL2-2.0.so.0")
 sdl.SDL_GetVersion.argtypes = [ctypes.POINTER(ctypes.c_ubyte)]
@@ -118,8 +111,8 @@ sdl.SDL_GetVersion.restype = None
 sdl.SDL_GetVersion(version)
 if tuple(version) < (2, 26, 5):
     sys.exit("Requires SDL2 2.26.5+")
-' || fail 'SDL2/Python/Tk/venv/packaging verification failed.'
-for vitrallis_tool in curl python3 picom dtc fdtoverlay bwrap; do
+' || fail 'SDL2/Python/venv/packaging verification failed.'
+for vitrallis_tool in curl python3 dtc fdtoverlay bwrap; do
     command -v "$vitrallis_tool" >/dev/null || fail "Missing runtime tool after preparation: $vitrallis_tool."
 done
 printf '%s\n' 'Prerequisites ready. Downloading the Vitrallis installer...'

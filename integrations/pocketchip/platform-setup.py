@@ -5,6 +5,7 @@ Only the verified CHIP flash-kernel layout is supported. Never install a whole
 reference DTB: merge the device-validated fixed-frequency OPP into the existing
 board tree, and check that every pre-existing property survives unchanged.
 """
+import tomllib
 import argparse
 import grp
 import fcntl
@@ -442,6 +443,41 @@ def save_status(extra=None):
     return result
 
 
+GREETD = Path('/etc/greetd/config.toml')
+STOCK = ('/usr/sbin/agreety -c startx', 'startx')
+NATIVE = ('/usr/sbin/agreety -c /bin/sh', 'exec "$HOME/.local/share/vitrallis/launch"')
+
+
+def session_config(username, enable=None):
+    """Change only the two stock commands. Never execute or source configuration."""
+    user = pwd.getpwnam(username)
+    if user.pw_uid < 1000 or (enable is not None and os.getenv('SUDO_UID') != str(user.pw_uid)):
+        raise ValueError('Run setup as the normal PocketCHIP login user')
+    safe(GREETD, regular=True)
+    original = read_file(GREETD, 65536).decode()
+    parsed = tomllib.loads(original)
+    def expected(commands):
+        return {'terminal': {'vt': 7},
+                'default_session': {'user': '_greetd', 'command': commands[0]},
+                'initial_session': {'user': username, 'command': commands[1]}}
+    before = NATIVE if parsed == expected(NATIVE) else STOCK
+    if parsed != expected(before):
+        raise ValueError('Expected stock or Vitrallis greetd configuration on VT7; refusing custom login settings')
+    after = STOCK if enable is False else NATIVE
+    candidate = original
+    for old, new in zip(before, after):
+        line = 'command = ' + json.dumps(old)
+        if candidate.splitlines().count(line) != 1:
+            raise ValueError('Unexpected greetd command syntax; no login settings changed')
+        candidate = candidate.replace('\n' + line + '\n', '\ncommand = ' + json.dumps(new) + '\n', 1)
+    if tomllib.loads(candidate) != expected(after):
+        raise ValueError('Invalid greetd login command')
+    if enable is not None and candidate != original:
+        if read_file(GREETD, 65536).decode() != original:
+            raise ValueError('Login settings changed during setup')
+        atomic(GREETD, candidate.encode(), stat.S_IMODE(GREETD.stat().st_mode))
+
+
 def preflight(username):
     """Validate the supported board and boot trees without changing the device."""
     user = pwd.getpwnam(username)
@@ -515,12 +551,15 @@ def main():
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument('--install-user')
     group.add_argument('--check-user')
+    group.add_argument('--enable-session')
+    group.add_argument('--disable-session')
     group.add_argument('--kernel')
     group.add_argument('--boot', action='store_true')
     group.add_argument('--stop', action='store_true')
     group.add_argument('--verify', action='store_true')
     args = parser.parse_args()
     if args.check_user:
+        session_config(args.check_user)
         preflight(args.check_user)
         return
     if os.geteuid() != 0: raise ValueError('Platform setup needs root; run through the installer')
@@ -529,6 +568,9 @@ def main():
     safe(lock, regular=True)
     with os.fdopen(os.open(lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), 'a+') as stream:
         fcntl.flock(stream, fcntl.LOCK_EX)
+        if args.enable_session or args.disable_session:
+            session_config(args.enable_session or args.disable_session, bool(args.enable_session))
+            return
         recover_dtbs()
         if args.install_user: install(args.install_user)
         elif args.kernel: update_dtbs([dtb_path(args.kernel)])
@@ -554,5 +596,5 @@ def main():
 if __name__ == '__main__':
     try: main()
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-        print('PocketCHIP GPU setup failed: ' + str(error), file=sys.stderr)
+        print('PocketCHIP platform setup failed: ' + str(error), file=sys.stderr)
         sys.exit(1)

@@ -1,7 +1,7 @@
 [package]
 name = "vitrallis-wayland"
 edition = "2024"
-description = "Experimental single-output PocketCHIP session for Vitrallis"
+description = "Native single-output PocketCHIP session for Vitrallis"
 license = "MIT"
 repository = "https://github.com/csd113/Vitrallis-Shell"
 keywords = ["wayland", "embedded"]

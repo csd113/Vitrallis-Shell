@@ -1,5 +1,4 @@
-//! X display preferences stay per-user; the original X session is not edited.
-use super::{Hardware, Native};
+//! The compositor observes this per-user preference while it owns the panel.
 use std::{
     fs,
     io::{Read, Write},
@@ -8,75 +7,23 @@ use std::{
 
 use crate::platform::system::SCREEN_TIMEOUTS;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Timer {
-    timeout: u16,
-    cycle: u16,
-    standby: u16,
-    suspend: u16,
-    off: u16,
-    enabled: bool,
+fn read_timeout(path: &Path) -> Option<u16> {
+    safe(path).ok()?;
+    if !path.exists() {
+        return Some(0);
+    }
+    let mut text = String::new();
+    let _bytes = fs::File::open(path)
+        .ok()?
+        .take(16)
+        .read_to_string(&mut text)
+        .ok()?;
+    let seconds = text.trim().parse().ok()?;
+    (text.len() < 16 && SCREEN_TIMEOUTS.contains(&seconds)).then_some(seconds)
 }
-impl Timer {
-    fn parse(text: &str) -> Option<Self> {
-        // XKB also prints a "Suspend: off" indicator above these sections.
-        let timers = text.split_once("Screen Saver:")?.1;
-        let words: Vec<_> = timers.split_whitespace().collect();
-        let number = |label| {
-            words
-                .windows(2)
-                .find(|pair| pair.first().is_some_and(|word| *word == label))?
-                .get(1)?
-                .parse()
-                .ok()
-        };
-        Some(Self {
-            timeout: number("timeout:")?,
-            cycle: number("cycle:")?,
-            standby: number("Standby:")?,
-            suspend: number("Suspend:")?,
-            off: number("Off:")?,
-            enabled: timers.contains("DPMS is Enabled"),
-        })
-    }
-    fn apply(self, io: &impl Hardware) -> Result<(), String> {
-        io.command(
-            "xset",
-            &[
-                "s",
-                &self.timeout.to_string(),
-                &self.cycle.to_string(),
-                "dpms",
-                &self.standby.to_string(),
-                &self.suspend.to_string(),
-                &self.off.to_string(),
-                if self.enabled { "+dpms" } else { "-dpms" },
-            ],
-        )
-        .map(|_| ())
-    }
-    const fn seconds(self) -> u16 {
-        if self.enabled && self.off > 0 && (self.timeout == 0 || self.off < self.timeout) {
-            self.off
-        } else {
-            self.timeout
-        }
-    }
-}
-pub fn timeout(io: &impl Hardware) -> Option<u16> {
-    match io.command("xset", &["q"]) {
-        Ok(text) => {
-            let timer = Timer::parse(&text);
-            if timer.is_none() {
-                eprintln!("level=warn event=display_timer_unrecognized");
-            }
-            timer.map(Timer::seconds)
-        }
-        Err(error) => {
-            eprintln!("level=warn event=display_timer_unavailable message={error:?}");
-            None
-        }
-    }
+
+pub fn timeout() -> Option<u16> {
+    read_timeout(&setting_path().ok()?)
 }
 fn setting_path() -> Result<PathBuf, String> {
     let home = std::env::var_os("HOME")
@@ -130,8 +77,6 @@ fn save_with_sync(
             .map_err(|e| e.to_string())?;
         safe(path)?;
         fs::rename(&temp, path).map_err(|e| e.to_string())?;
-        // Rename commits the preference. A subsequent sync failure must not
-        // restore the old X timer while leaving the new value on disk.
         Ok(match sync(parent) {
             Ok(()) => Saved::Durable,
             Err(error) => Saved::SyncFailed(error),
@@ -149,71 +94,22 @@ fn save_with_sync(
     }
     result
 }
-fn set(io: &impl Hardware, seconds: u16, path: Option<&Path>) -> Result<(), String> {
-    set_with_save(io, seconds, path, save)
-}
 fn set_with_save(
-    io: &impl Hardware,
     seconds: u16,
-    path: Option<&Path>,
+    path: &Path,
     persist: impl FnOnce(&Path, u16) -> Result<Saved, String>,
 ) -> Result<(), String> {
     if !SCREEN_TIMEOUTS.contains(&seconds) {
         return Err("Unsupported screen timeout".into());
     }
-    let old = Timer::parse(&io.command("xset", &["q"])?).ok_or("Display sleep is unavailable")?;
-    let new = Timer {
-        timeout: seconds,
-        cycle: seconds,
-        standby: 0,
-        suspend: 0,
-        off: seconds,
-        enabled: seconds > 0,
-    };
-    let result = new.apply(io).and_then(|()| {
-        let readback = Timer::parse(&io.command("xset", &["q"])?)
-            .ok_or("Display sleep readback unavailable")?;
-        if readback != new {
-            return Err("Display sleep setting was not accepted".into());
-        }
-        path.map_or(Ok(Saved::Durable), |destination| {
-            persist(destination, seconds)
-        })
-    });
-    if let Ok(Saved::SyncFailed(error)) = &result {
+    if let Saved::SyncFailed(error) = persist(path, seconds)? {
         eprintln!("level=warn event=screen_timeout_sync message={error:?}");
         return Err("Timer saved; storage sync failed. Reboot persistence is uncertain.".into());
     }
-    if let Err(error) = result {
-        return match old.apply(io) {
-            Ok(()) => Err(error),
-            Err(rollback) => Err(format!(
-                "{error}; restoring previous timer failed: {rollback}"
-            )),
-        };
-    }
     Ok(())
 }
-pub fn apply(io: &impl Hardware, seconds: u16) -> Result<(), String> {
-    set(io, seconds, Some(&setting_path()?))
-}
-pub fn restore() -> Result<(), String> {
-    let path = setting_path()?;
-    safe(&path)?;
-    if !path.exists() {
-        return Ok(());
-    }
-    let mut text = String::new();
-    let _bytes_read = fs::File::open(&path)
-        .and_then(|file| file.take(16).read_to_string(&mut text))
-        .map_err(|e| e.to_string())?;
-    set(
-        &Native,
-        text.trim()
-            .parse()
-            .map_err(|error| format!("Invalid saved screen timeout: {error}"))?,
-        None,
-    )
+pub fn apply(seconds: u16) -> Result<(), String> {
+    set_with_save(seconds, &setting_path()?, save)
 }
 
 pub fn valid_zone(zone: &str) -> bool {
@@ -267,9 +163,6 @@ mod tests {
     use super::*;
     #[test]
     fn timer_zone_and_ip_validation() {
-        let value = "XKB indicators: 06: Suspend: off\nScreen Saver:\n timeout: 600 cycle: 600\nStandby: 600 Suspend: 600 Off: 600\nDPMS is Enabled";
-        assert_eq!(Timer::parse(value).map(Timer::seconds), Some(600));
-        assert_eq!(Timer::parse("DPMS unavailable"), None);
         for zone in ["America/Vancouver", "UTC", "Etc/GMT+8"] {
             assert!(valid_zone(zone));
         }
@@ -283,70 +176,17 @@ mod tests {
         assert_eq!(ip("1: lo inet 127.0.0.1/8"), None);
         assert_eq!(ip("malformed"), None);
     }
-    #[derive(Clone)]
-    struct FakeDisplay(std::cell::Cell<Timer>);
-    impl Hardware for FakeDisplay {
-        fn read(&self, _: &str) -> Result<String, String> {
-            Err("unexpected read".into())
-        }
-        fn write(&self, _: &str, _: &str) -> Result<(), String> {
-            Err("unexpected write".into())
-        }
-        fn command(&self, name: &str, args: &[&str]) -> Result<String, String> {
-            assert_eq!(name, "xset");
-            if args == ["q"] {
-                let t = self.0.get();
-                return Ok(format!(
-                    "Screen Saver: timeout: {} cycle: {} Standby: {} Suspend: {} Off: {} DPMS is {}",
-                    t.timeout,
-                    t.cycle,
-                    t.standby,
-                    t.suspend,
-                    t.off,
-                    if t.enabled { "Enabled" } else { "Disabled" }
-                ));
-            }
-            assert_eq!(args.len(), 8);
-            let number = |index: usize| {
-                args.get(index)
-                    .ok_or("missing timer argument")?
-                    .parse()
-                    .map_err(|error| format!("invalid timer: {error}"))
-            };
-            self.0.set(Timer {
-                timeout: number(1)?,
-                cycle: number(2)?,
-                standby: number(4)?,
-                suspend: number(5)?,
-                off: number(6)?,
-                enabled: args.get(7) == Some(&"+dpms"),
-            });
-            Ok(String::new())
-        }
-    }
     #[test]
-    fn timer_apply_readback_and_failed_save_restore_original_display_state() -> Result<(), String> {
-        let original = Timer {
-            timeout: 600,
-            cycle: 600,
-            standby: 600,
-            suspend: 600,
-            off: 600,
-            enabled: true,
-        };
-        let io = FakeDisplay(std::cell::Cell::new(original));
-        assert!(set(&io, 13, None).is_err());
-        assert_eq!(io.0.get(), original);
-        for seconds in SCREEN_TIMEOUTS {
-            set(&io, seconds, None)?;
-            assert_eq!(timeout(&io), Some(seconds));
-        }
-        original.apply(&io)?;
+    fn timer_apply_readback_and_failed_save() -> Result<(), String> {
         let scratch = crate::test_support::Scratch::new().map_err(|e| e.to_string())?;
-        let path = scratch.0.canonicalize().map_err(|e| e.to_string())?;
-        // A directory cannot be replaced by the preference file.
-        assert!(set(&io, 30, Some(&path)).is_err());
-        assert_eq!(io.0.get(), original);
+        let root = scratch.0.canonicalize().map_err(|e| e.to_string())?;
+        let path = root.join("screen-timeout");
+        assert!(set_with_save(13, &path, save).is_err());
+        for seconds in SCREEN_TIMEOUTS {
+            set_with_save(seconds, &path, save)?;
+            assert_eq!(read_timeout(&path), Some(seconds));
+        }
+        assert!(set_with_save(30, &root, save).is_err());
         Ok(())
     }
     #[test]
@@ -374,27 +214,19 @@ mod tests {
     }
     #[test]
     fn committed_timeout_sync_failure_keeps_timer_and_reports_uncertainty() -> Result<(), String> {
-        let io = FakeDisplay(std::cell::Cell::new(Timer {
-            timeout: 600,
-            cycle: 600,
-            standby: 600,
-            suspend: 600,
-            off: 600,
-            enabled: true,
-        }));
         let scratch = crate::test_support::Scratch::new().map_err(|e| e.to_string())?;
         let path = scratch
             .0
             .canonicalize()
             .map_err(|e| e.to_string())?
             .join("screen-timeout");
-        let result = set_with_save(&io, 30, Some(&path), |save_path, seconds| {
+        let result = set_with_save(30, &path, |save_path, seconds| {
             save_with_sync(save_path, seconds, |_| {
                 Err("injected directory sync failure".into())
             })
         });
         assert!(result.is_err_and(|error| error.contains("persistence is uncertain")));
-        assert_eq!(timeout(&io), Some(30));
+        assert_eq!(read_timeout(&path), Some(30));
         assert_eq!(fs::read_to_string(path).map_err(|e| e.to_string())?, "30\n");
         Ok(())
     }

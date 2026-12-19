@@ -34,6 +34,13 @@ def sources():
             if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(ROOT):
                 raise ValueError('Unsafe source archive input: ' + str(path))
             files.add(path.relative_to(ROOT))
+    compositor = ROOT / 'integrations/pocketchip/wayland'
+    for name in ('Cargo.toml', 'Cargo.lock', 'LICENSE-Smithay', 'src/main.rs',
+                 'src/protocol.rs', 'src/display.rs', 'src/input.rs'):
+        path = compositor / name
+        if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(ROOT):
+            raise ValueError('Unsafe compositor source: ' + str(path))
+        files.add(path.relative_to(ROOT))
     return sorted(files)
 
 

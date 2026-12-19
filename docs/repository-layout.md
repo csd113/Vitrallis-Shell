@@ -13,7 +13,7 @@ integrations/pocketchip/
   bootstrap.py                Verified release download and checked first launch
   install-session.py          Canonical user installer
   uninstall.py                Offline receipt-based removal and recovery
-  vitrallis-session.py        Awesome/systemd session and recovery
+  vitrallis-session.py        native Wayland session and recovery
   platform-setup.py           Privileged GPU OPP/tracefs provisioning
   media-setup.py              Fixed privileged FFmpeg installation action
   run-session.sh              Launch the installed user session
@@ -63,7 +63,7 @@ generic mode supplies local time with hardware controls unavailable.
 A device's **installer**, recovery/session helper, and device-only templates
 belong in `integrations/<device>/`, with setup and limitations in `docs/devices/`.
 Device integration directories retain their device names; `integrations/pocketchip/`
-contains the PocketCHIP installation and Awesome/systemd session helpers.
+contains the PocketCHIP installation and native Wayland session helpers.
 The ARMv7 `install-session.py` also contains its current rollback/repair logic;
 the installer and self-contained offline uninstaller share filesystem guards. Keep
 `install-session.py`, `uninstall.py`, `vitrallis-session.py`, `platform-setup.py` and `media-setup.py` together when staging. See the
