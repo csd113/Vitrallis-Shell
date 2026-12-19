@@ -82,8 +82,6 @@ def preflight():
         ctypes.CDLL(library)
     if not Path('/usr/share/X11/xkb/symbols/pocketchip').is_file():
         raise ValueError('Missing the PocketCHIP keyboard layout')
-    if not os.access('/sys/class/backlight/backlight/bl_power', os.W_OK):
-        raise ValueError('Missing PocketCHIP backlight power control')
     require_stopped_session()
 
 
@@ -274,7 +272,7 @@ def setup_platform(source):
     # The privileged helper repeats these checks under its lock before mutation.
     subprocess.run([sys.executable, '-I', str(source / 'platform-setup.py'),
                     '--check-user', username], check=True, timeout=90)
-    print('Configuring PocketCHIP GPU OPP support. '
+    print('Configuring PocketCHIP GPU support and scoped backlight access. '
           'The system may request your administrator password.', flush=True)
     subprocess.run(['/usr/bin/sudo', '--', '/usr/bin/python3', '-I',
                     str(source / 'platform-setup.py'), '--install-user', username],

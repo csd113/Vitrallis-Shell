@@ -2,6 +2,7 @@
 import importlib.util
 import os
 from pathlib import Path
+import stat
 import tempfile
 import tomllib
 from types import SimpleNamespace
@@ -26,13 +27,46 @@ class DesktopReadiness(unittest.TestCase):
         self.addCleanup(patch.stopall)
         patch.object(m, 'GREETD', self.config).start()
         patch.object(m, 'safe').start()
-        patch.object(m.pwd, 'getpwnam', return_value=SimpleNamespace(pw_uid=1000)).start()
+        user = SimpleNamespace(pw_uid=1000, pw_gid=1000, pw_name='chip')
+        patch.object(m.pwd, 'getpwnam', return_value=user).start()
+        patch.object(m.pwd, 'getpwall', return_value=[user]).start()
+        self.group = SimpleNamespace(gr_mem=[])
+        patch.object(m.grp, 'getgrgid', return_value=self.group).start()
         patch.dict(os.environ, SUDO_UID='1000').start()
+        self.rule = self.config.with_name('99-pocketchip-backlight.rules')
+        self.rule.write_bytes(m.STOCK_RULE)
+        self.rule.chmod(0o644)
+        patch.object(m, 'RULE', self.rule).start()
+        patch.object(m, 'PANEL', self.config.parent).start()
+        patch.object(m, 'BACKLIGHT', self.config.parent.resolve()).start()
+        self.controls = {m.BACKLIGHT / name: [0, 0o666] for name in ('brightness', 'bl_power')}
+        lstat = Path.lstat
+
+        def attributes(path):
+            if path not in self.controls:
+                return lstat(path)
+            gid, mode = self.controls[path]
+            return SimpleNamespace(st_mode=stat.S_IFREG | mode, st_uid=0, st_gid=gid, st_nlink=1)
+
+        patch.object(Path, 'lstat', attributes).start()
+        patch.object(m.os, 'chown', side_effect=self.chown).start()
+        patch.object(m.os, 'chmod', side_effect=self.chmod).start()
+        self.reload = patch.object(m, 'run').start()
+
+    def chown(self, path, uid, gid, *, follow_symlinks):
+        self.assertFalse(follow_symlinks)
+        self.assertEqual(uid, 0)
+        self.controls[path][0] = gid
+
+    def chmod(self, path, mode):
+        self.controls[path][1] = mode
 
     def test_login_replaces_stock_command_once_and_restores_original(self):
         original = self.config.read_bytes()
         m.session_config('chip')
         self.assertEqual(self.config.read_bytes(), original)
+        self.reload.assert_not_called()
+        self.assertEqual(self.rule.read_bytes(), m.STOCK_RULE)
         m.session_config('chip', True)
         installed = self.config.read_bytes()
         parsed = tomllib.loads(installed.decode())
@@ -42,8 +76,62 @@ class DesktopReadiness(unittest.TestCase):
         self.assertEqual(parsed['default_session']['command'], '/usr/sbin/agreety -c /bin/sh')
         m.session_config('chip', True)
         self.assertEqual(self.config.read_bytes(), installed)
+        self.reload.assert_called_once_with(['/usr/bin/udevadm', 'control', '--reload'])
+        rule = self.rule.read_text()
+        self.assertIn('DEVPATH=="/devices/platform/backlight/backlight/backlight"', rule)
+        self.assertIn('/usr/bin/chgrp +1000 ', rule)
+        self.assertIn('/usr/bin/chmod 0664 ', rule)
+        self.assertNotIn('666', rule)
+        self.assertEqual(list(self.controls.values()), [[1000, 0o664]] * 2)
         m.session_config('chip', False)
         self.assertEqual(self.config.read_bytes(), original)
+        self.assertEqual(self.rule.read_bytes(), m.STOCK_RULE)
+        self.assertEqual(list(self.controls.values()), [[0, 0o666]] * 2)
+
+    def test_custom_rule_shared_group_and_unexpected_controls_fail_before_writes(self):
+        original = self.config.read_bytes()
+        self.group.gr_mem.append('other')
+        with self.assertRaisesRegex(ValueError, 'private primary'):
+            m.session_config('chip', True)
+        self.group.gr_mem.clear()
+        self.rule.write_bytes(b'# local policy\n')
+        for enable in (None, True, False):
+            with self.assertRaisesRegex(ValueError, 'custom'):
+                m.session_config('chip', enable)
+        self.assertEqual(self.rule.read_bytes(), b'# local policy\n')
+        self.rule.write_bytes(m.STOCK_RULE)
+        self.controls[m.BACKLIGHT / 'bl_power'][0] = 42
+        with self.assertRaisesRegex(ValueError, 'permissions'):
+            m.session_config('chip', True)
+        self.assertEqual(self.config.read_bytes(), original)
+        self.reload.assert_not_called()
+
+    def test_failed_reload_rolls_back_rule_and_both_attributes(self):
+        original = self.config.read_bytes()
+        self.reload.side_effect = [OSError('reload'), None]
+        with self.assertRaisesRegex(OSError, 'reload'):
+            m.session_config('chip', True)
+        self.assertEqual(self.rule.read_bytes(), m.STOCK_RULE)
+        self.assertEqual(list(self.controls.values()), [[0, 0o666]] * 2)
+        self.assertEqual(self.config.read_bytes(), original)
+
+    def test_login_failure_restores_previous_panel_access_during_removal(self):
+        m.session_config('chip', True)
+        installed = self.config.read_bytes()
+        rule = self.rule.read_bytes()
+        atomic = m.atomic
+
+        def write(path, data, mode=0o644):
+            if path == self.config:
+                raise OSError('login write failed')
+            atomic(path, data, mode)
+
+        with patch.object(m, 'atomic', side_effect=write):
+            with self.assertRaisesRegex(OSError, 'login write failed'):
+                m.session_config('chip', False)
+        self.assertEqual(self.config.read_bytes(), installed)
+        self.assertEqual(self.rule.read_bytes(), rule)
+        self.assertEqual(list(self.controls.values()), [[1000, 0o664]] * 2)
 
     def test_login_identity_and_commands_are_verified_before_writing(self):
         with self.assertRaises(ValueError):

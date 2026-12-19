@@ -283,6 +283,14 @@ Display sleep uses the saved timeout under `~/.config/vitrallis/screen-timeout`.
 Zero or no preference leaves the panel awake. The first touch or key wakes
 the backlight. The compositor applies the stock resistive-panel calibration.
 
+The installer replaces the stock `/etc/udev/rules.d/99-pocketchip-backlight.rules`
+and applies the same permissions immediately. Only root and the desktop
+account's existing private primary group can write the built-in panel's
+`brightness` and `bl_power` controls (mode `0664`). The installer refuses a
+shared group or an unrecognized rule. It adds no groups or sudo commands
+for display controls. Uninstall restores the stock rule and its original
+world-writable permissions.
+
 ## Built-in Fn keyboard
 
 Hold **Fn** with **1–0** for **F1–F10**, **minus** for **F11**, and

@@ -372,7 +372,7 @@ def private_group(user):
     if any(member != user.pw_name for member in group.gr_mem) or any(
             account.pw_gid == user.pw_gid and account.pw_uid != user.pw_uid
             for account in pwd.getpwall()):
-        raise ValueError('GPU trace access requires a private primary desktop group')
+        raise ValueError('Platform access requires a private primary desktop group')
     return user.pw_gid
 
 
@@ -475,10 +475,58 @@ GREETD = Path('/etc/greetd/config.toml')
 STOCK = ('/usr/sbin/agreety -c startx', 'startx')
 # greetd prefixes the configured command with exec before passing it to /bin/sh.
 NATIVE = ('/usr/sbin/agreety -c /bin/sh', '"$HOME/.local/share/vitrallis/launch"')
+PANEL_DEVICE = '/devices/platform/backlight/backlight/backlight'
+BACKLIGHT = Path('/sys' + PANEL_DEVICE)
+PANEL = Path('/sys/class/backlight/backlight')
+RULE = Path('/etc/udev/rules.d/99-pocketchip-backlight.rules')
+STOCK_RULE = (b'SUBSYSTEM=="backlight",RUN+="/bin/chmod 666 '
+              b'/sys/class/backlight/%k/brightness /sys/class/backlight/%k/bl_power"\n')
+
+
+def panel_rule(gid):
+    # sysfs attributes are not device nodes. udev GROUP/MODE would not apply.
+    paths = f'/sys{PANEL_DEVICE}/brightness /sys{PANEL_DEVICE}/bl_power'
+    return (f'ACTION=="add", SUBSYSTEM=="backlight", KERNEL=="backlight", '
+            f'DEVPATH=="{PANEL_DEVICE}", '
+            f'RUN+="/usr/bin/chgrp +{gid} {paths}", '
+            f'RUN+="/usr/bin/chmod 0664 {paths}"\n').encode()
+
+
+def panel_state(gid):
+    safe(RULE, regular=True)
+    if gid < 1000 or PANEL.resolve(strict=True) != BACKLIGHT:
+        raise ValueError('Expected the PocketCHIP panel and a private desktop group')
+    rule = read_file(RULE, 4096)
+    if rule not in (STOCK_RULE, panel_rule(gid)) or stat.S_IMODE(RULE.stat().st_mode) != 0o644:
+        raise ValueError('Refusing custom PocketCHIP backlight rule')
+    safe(BACKLIGHT)
+    controls = {}
+    for name in ('brightness', 'bl_power'):
+        path = BACKLIGHT / name
+        info = path.lstat()
+        mode = stat.S_IMODE(info.st_mode)
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != 0
+                or info.st_gid not in (0, gid) or mode not in (0o644, 0o664, 0o666)):
+            raise ValueError('Unexpected backlight permissions: ' + str(path))
+        controls[path] = (info.st_gid, mode)
+    return rule, controls
+
+
+def apply_panel(expected, rule, controls):
+    safe(RULE, regular=True)
+    if read_file(RULE, 4096) != expected:
+        raise ValueError('Backlight rule changed during setup')
+    if expected != rule:
+        atomic(RULE, rule)
+    # Apply immediately without triggering other add handlers or changing brightness.
+    for path, (gid, mode) in controls.items():
+        os.chown(path, 0, gid, follow_symlinks=False)
+        os.chmod(path, mode)
+    run(['/usr/bin/udevadm', 'control', '--reload'])
 
 
 def session_config(username, enable=None):
-    """Change only the two stock commands. Never execute or source configuration."""
+    """Switch the panel permissions and the two login commands together."""
     user = pwd.getpwnam(username)
     if user.pw_uid < 1000 or (enable is not None and os.getenv('SUDO_UID') != str(user.pw_uid)):
         raise ValueError('Run setup as the normal PocketCHIP login user')
@@ -501,10 +549,30 @@ def session_config(username, enable=None):
         candidate = candidate.replace('\n' + line + '\n', '\ncommand = ' + json.dumps(new) + '\n', 1)
     if tomllib.loads(candidate) != expected(after):
         raise ValueError('Invalid greetd login command')
-    if enable is not None and candidate != original:
-        if read_file(GREETD, 65536).decode() != original:
-            raise ValueError('Login settings changed during setup')
-        atomic(GREETD, candidate.encode(), stat.S_IMODE(GREETD.stat().st_mode))
+    gid = private_group(user)
+    old_rule, old_controls = panel_state(gid)
+    if enable is None:
+        return
+    rule = panel_rule(gid) if enable else STOCK_RULE
+    permissions = (gid, 0o664) if enable else (0, 0o666)
+    controls = dict.fromkeys(old_controls, permissions)
+    change_panel = old_rule != rule or old_controls != controls
+    mode = stat.S_IMODE(GREETD.stat().st_mode)
+    try:
+        if change_panel:
+            apply_panel(old_rule, rule, controls)
+            if panel_state(gid) != (rule, controls):
+                raise ValueError('Backlight permission verification failed')
+        if candidate != original:
+            if read_file(GREETD, 65536).decode() != original:
+                raise ValueError('Login settings changed during setup')
+            atomic(GREETD, candidate.encode(), mode)
+    except BaseException:
+        if candidate != original and read_file(GREETD, 65536) == candidate.encode():
+            atomic(GREETD, original.encode(), mode)
+        if change_panel and read_file(RULE, 4096) == rule:
+            apply_panel(rule, old_rule, old_controls)
+        raise
 
 
 def preflight(username):
@@ -519,7 +587,8 @@ def preflight(username):
     if any(Path('/etc/flash-kernel/dtbs').rglob('sun5i-r8-chip.dtb')):
         raise ValueError('Custom flash-kernel DTB override needs review before automatic GPU setup')
     # Preflight tools/permissions before installing boot changes.
-    for path in ('/usr/bin/dtc', '/usr/bin/fdtoverlay', '/usr/bin/systemctl'):
+    for path in ('/usr/bin/dtc', '/usr/bin/fdtoverlay', '/usr/bin/systemctl',
+                 '/usr/bin/udevadm', '/usr/bin/chgrp', '/usr/bin/chmod'):
         if not os.access(path, os.X_OK): raise ValueError('Missing prerequisite: ' + path)
     private_group(user)
     for path in (HELPER, TRACE_SERVICE, STATUS_SERVICE, HOOK, STATE / 'user.json'):
