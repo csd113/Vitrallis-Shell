@@ -274,7 +274,7 @@ def setup_platform(source):
     # The privileged helper repeats these checks under its lock before mutation.
     subprocess.run([sys.executable, '-I', str(source / 'platform-setup.py'),
                     '--check-user', username], check=True, timeout=90)
-    print('Configuring PocketCHIP GPU OPP and private utilization access. '
+    print('Configuring PocketCHIP GPU OPP support. '
           'The system may request your administrator password.', flush=True)
     subprocess.run(['/usr/bin/sudo', '--', '/usr/bin/python3', '-I',
                     str(source / 'platform-setup.py'), '--install-user', username],
@@ -287,8 +287,8 @@ def setup_platform(source):
     state = Path('/var/lib/vitrallis-pocketchip/gpu-status.json')
     status = json.loads(state.read_bytes())
     if status.get('reboot_required') is True:
-        print('REBOOT REQUIRED: restart PocketCHIP to activate GPU utilization support.', flush=True)
-    elif status.get('trace_configured') is not True:
+        print('REBOOT REQUIRED: restart PocketCHIP to activate GPU OPP support.', flush=True)
+    elif status.get('trace_configured') is False:
         print('GPU utilization is unavailable: ' + status.get('trace_error', 'inspect platform setup status'), flush=True)
 
 

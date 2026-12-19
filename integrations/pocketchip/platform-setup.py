@@ -30,7 +30,8 @@ HELPER = Path('/usr/libexec/vitrallis-pocketchip-gpu.py')
 TRACE = Path('/sys/kernel/tracing')
 INSTANCE = TRACE / 'instances/vitrallis-gpu'
 READER = Path('/run/vitrallis-gpu/trace_pipe')
-SERVICE = Path('/etc/systemd/system/vitrallis-gpu-trace.service')
+TRACE_SERVICE = Path('/etc/systemd/system/vitrallis-gpu-trace.service')
+STATUS_SERVICE = Path('/etc/systemd/system/vitrallis-gpu-status.service')
 HOOK = Path('/etc/kernel/postinst.d/zz-fd-vitrallis-gpu')
 OVERLAY = b'''/dts-v1/;
 /plugin/;
@@ -50,9 +51,9 @@ OVERLAY = b'''/dts-v1/;
     };
 };
 '''
-UNIT = '''[Unit]
+TRACE_UNIT = '''[Unit]
 Description=Vitrallis dedicated GPU utilization trace
-After=systemd-modules-load.service
+After=systemd-modules-load.service vitrallis-gpu-status.service
 ConditionPathExists=/sys/firmware/devicetree/base
 
 [Service]
@@ -60,6 +61,18 @@ Type=oneshot
 ExecStart=/usr/bin/python3 -I /usr/libexec/vitrallis-pocketchip-gpu.py --boot
 RemainAfterExit=yes
 ExecStop=/usr/bin/python3 -I /usr/libexec/vitrallis-pocketchip-gpu.py --stop
+
+[Install]
+WantedBy=multi-user.target
+'''.encode()
+STATUS_UNIT = '''[Unit]
+Description=Refresh Vitrallis PocketCHIP GPU setup status
+After=systemd-modules-load.service
+ConditionPathExists=/sys/firmware/devicetree/base
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/libexec/vitrallis-pocketchip-gpu.py --refresh-status
 
 [Install]
 WantedBy=multi-user.target
@@ -320,12 +333,17 @@ def update_dtbs(paths):
 
 
 def live_nodes():
+    """Read only board identity and the properties needed to resolve GPU OPPs."""
     root = Path('/sys/firmware/devicetree/base')
     result = {}
     for folder, _, files in os.walk(root):
         path = Path(folder)
         key = '/' + str(path.relative_to(root)) if path != root else '/'
-        result[key] = {name: (path / name).read_bytes() for name in files}
+        names = {'phandle', 'opp-hz'}
+        if key in ('/', GPU) or 'phandle' in files: names.add('compatible')
+        if key == GPU: names.add('operating-points-v2')
+        if 'opp-hz' in files: names.add('status')
+        result[key] = {name: (path / name).read_bytes() for name in names.intersection(files)}
     return result
 
 
@@ -384,6 +402,16 @@ def reader_mounted():
     return True
 
 
+def stop_trace():
+    # Also unwind a partially configured bind mount if the read-only remount failed.
+    try:
+        if INSTANCE.exists():
+            (INSTANCE / 'tracing_on').write_text('0')
+            (INSTANCE / 'events/enable').write_text('0')
+    finally:
+        if reader_mounted(): run(['/usr/bin/umount', '--lazy', str(READER)])
+
+
 def configure_trace(gid):
     mounted = mount_info(TRACE)
     if mounted is None:
@@ -415,7 +443,7 @@ def configure_trace(gid):
         run(['/usr/bin/mount', '-o', 'remount,bind,ro,nosuid,nodev,noexec', str(READER)])
         (INSTANCE / 'tracing_on').write_text('1')
     except BaseException:
-        (INSTANCE / 'tracing_on').write_text('0')
+        stop_trace()
         raise
 
 
@@ -494,7 +522,7 @@ def preflight(username):
     for path in ('/usr/bin/dtc', '/usr/bin/fdtoverlay', '/usr/bin/systemctl'):
         if not os.access(path, os.X_OK): raise ValueError('Missing prerequisite: ' + path)
     private_group(user)
-    for path in (HELPER, SERVICE, HOOK, STATE / 'user.json'):
+    for path in (HELPER, TRACE_SERVICE, STATUS_SERVICE, HOOK, STATE / 'user.json'):
         safe(path, regular=True)
     paths = [dtb_path(version), dtb_path(version, boot=True)]
     for path in paths:
@@ -508,12 +536,11 @@ def install(username):
     update_dtbs(paths)
     atomic(HELPER, Path(__file__).read_bytes())
     atomic(HOOK, KERNEL_HOOK, 0o755)
-    atomic(SERVICE, UNIT)
+    atomic(TRACE_SERVICE, TRACE_UNIT)
+    atomic(STATUS_SERVICE, STATUS_UNIT)
     atomic(STATE / 'user.json', json.dumps({'uid': user.pw_uid, 'name': username}).encode(), 0o600)
     run(['/usr/bin/systemctl', 'daemon-reload'])
-    run(['/usr/bin/systemctl', 'enable', 'vitrallis-gpu-trace.service'])
-    # Before reboot, devfreq can be absent. The boot service retries with the new
-    # tree; missing telemetry never prevents desktop/session installation.
+    run(['/usr/bin/systemctl', 'enable', STATUS_SERVICE.name])
     save_status()
 
 
@@ -524,6 +551,8 @@ def verify():
         raise ValueError('Reboot is required before runtime verification')
     if not result['lima_bound'] or not result['devfreq'] or not result['frequency_hz']:
         raise ValueError('Lima/devfreq/frequency check failed')
+    if not reader_mounted():
+        raise ValueError('GPU tracing is inactive. Run sudo systemctl start vitrallis-gpu-trace.service to opt in.')
     fd = os.open(READER, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -556,6 +585,7 @@ def main():
     group.add_argument('--disable-session')
     group.add_argument('--kernel')
     group.add_argument('--boot', action='store_true')
+    group.add_argument('--refresh-status', action='store_true')
     group.add_argument('--stop', action='store_true')
     group.add_argument('--verify', action='store_true')
     args = parser.parse_args()
@@ -572,12 +602,16 @@ def main():
         if args.enable_session or args.disable_session:
             session_config(args.enable_session or args.disable_session, bool(args.enable_session))
             return
+        if args.refresh_status:
+            save_status()
+            return
+        if args.stop:
+            stop_trace()
+            save_status()
+            return
         recover_dtbs()
         if args.install_user: install(args.install_user)
         elif args.kernel: update_dtbs([dtb_path(args.kernel)])
-        elif args.stop:
-            if INSTANCE.exists(): (INSTANCE / 'tracing_on').write_text('0')
-            if reader_mounted(): run(['/usr/bin/umount', '--lazy', str(READER)])
         elif args.verify: verify()
         else:
             try:
@@ -590,8 +624,12 @@ def main():
                 print('GPU telemetry unavailable: ' + str(error), file=sys.stderr)
 
     if args.install_user:
-        # The oneshot acquires the same lock. Start it after releasing ours.
-        run(['/usr/bin/systemctl', 'restart', 'vitrallis-gpu-trace.service'])
+        # Preserve existing enablement and refresh only an already active trace.
+        # ExecStop and ExecStart acquire the same lock.
+        try:
+            run(['/usr/bin/systemctl', 'try-restart', TRACE_SERVICE.name])
+        except (OSError, subprocess.SubprocessError) as error:
+            print('Could not refresh optional GPU tracing: ' + str(error), file=sys.stderr)
 
 
 if __name__ == '__main__':

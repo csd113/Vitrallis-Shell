@@ -114,7 +114,8 @@ sets a process-local environment variable, not a system graphics configuration.
 
 Lima utilization comes from the kernel's `devfreq_monitor` load field when the
 GPU has an OPP/devfreq configuration. The normal PocketCHIP installer provisions
-the device-validated single 297 MHz OPP and private trace access. Missing OPP data,
+the device-validated single 297 MHz OPP. Start the optional trace service to
+read utilization through its private pipe. Missing OPP data,
 unavailable tracing, and an unsupported GPU are separate Debug states; 0% is a
 valid sample. GPU runtime suspension can stop samples, in which case old values
 expire rather than being held indefinitely. See [GPU setup and verification](devices/pocketchip/gpu-utilization.md).

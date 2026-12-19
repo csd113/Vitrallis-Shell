@@ -184,13 +184,14 @@ python3 integrations/pocketchip/install-session.py /path/to/vitrallis-armv7-unkn
 The installer automatically runs the [PocketCHIP GPU setup](pocketchip/gpu-utilization.md)
 after validating the native bundle. It patches only missing GPU OPP data in the
 selected boot DTB and kernel source DTB, preserves existing OPP configurations,
-and installs a boot oneshot to expose a single read-only utilization pipe.
+and enables a boot service that refreshes GPU status. Utilization tracing is
+off on fresh installs. Reinstalling preserves existing trace enablement.
 Reboot notices appear in the installer and System Settings → Software Updates
 until the running tree has the OPP. Already configured systems do not need a
 reboot.
-The root-owned GPU support is system configuration: normal user uninstall retains
-it along with system packages. Disable its trace service explicitly if no longer
-needed; the document above lists the exact installed paths.
+Normal user uninstall retains system GPU support along with system packages.
+The GPU setup guide lists the installed paths and commands to turn tracing
+on or off.
 
 The separate `media-setup.py` step installs Carousel's fixed FFmpeg installation
 action at `/usr/local/libexec/vitrallis-carousel-install-media` and a validated,

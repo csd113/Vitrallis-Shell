@@ -132,6 +132,10 @@ class Trees(unittest.TestCase):
                     patch.object(m, 'grant_read', lambda *a, **kw: calls.append((a, kw))), patch.object(m, 'run'):
                 m.configure_trace(1000)
                 m.configure_trace(1000)
+                self.assertEqual((instance / 'tracing_on').read_text(), '1')
+                m.stop_trace()
+                self.assertEqual((instance / 'tracing_on').read_text(), '0')
+                self.assertEqual((instance / 'events/enable').read_text(), '0')
             self.assertEqual(calls, [((instance / 'trace_pipe', 1000), {}),
                                      ((instance / 'trace_pipe', 1000), {})])
             self.assertEqual((event / 'filter').read_text(), 'dev_name == "1c40000.gpu"')

@@ -37,15 +37,29 @@ System-owned files:
 
 - `/usr/libexec/vitrallis-pocketchip-gpu.py`: self-contained privileged setup.
 - `/etc/kernel/postinst.d/zz-fd-vitrallis-gpu`: OPP integration for kernel installs.
-- `/etc/systemd/system/vitrallis-gpu-trace.service`: boot oneshot, no resident helper.
+- `/etc/systemd/system/vitrallis-gpu-status.service`: refreshes GPU setup status at boot without enabling tracing.
+- `/etc/systemd/system/vitrallis-gpu-trace.service`: opt-in diagnostics oneshot, no resident helper.
 - `/var/lib/vitrallis-pocketchip/`: account binding, status, backups and recovery.
-- `/run/vitrallis-gpu/trace_pipe`: one read-only bind mount, recreated at boot.
+- `/run/vitrallis-gpu/trace_pipe`: one read-only bind mount, created only when tracing starts.
 
 The installer and Settings → Software Updates distinguish a shell relaunch from a
-required system reboot. The boot service refreshes status from the running tree; telemetry
-failure remains nonfatal to desktop startup. Normal user uninstall retains this
-system support. `sudo systemctl disable --now vitrallis-gpu-trace.service` stops
-only Vitrallis tracing and removes its runtime mount; it preserves GPU OPP data.
+required system reboot. The status service reads the running tree and GPU state;
+it does not configure tracefs. GPU acceleration, OPP and frequency reporting
+do not depend on diagnostics. Normal user uninstall retains the system support.
+
+Fresh installs leave tracing off. Start it for the current boot with
+
+```sh
+sudo systemctl start vitrallis-gpu-trace.service
+```
+
+Use `sudo systemctl enable --now vitrallis-gpu-trace.service` only if you want
+tracing on subsequent boots. Reinstalling preserves the unit's existing
+enablement, including older installations that previously enabled it by
+default. An active trace is restarted after setup releases its lock. To stop
+tracing and turn off its automatic startup, run
+`sudo systemctl disable --now vitrallis-gpu-trace.service`. This removes its
+runtime mount without changing the GPU OPP configuration.
 
 ## Narrow trace access
 
@@ -83,21 +97,21 @@ From the normal desktop account:
 readlink -f /sys/bus/platform/devices/1c40000.gpu/driver
 cat /sys/class/devfreq/1c40000.gpu/cur_freq
 cat /var/lib/vitrallis-pocketchip/gpu-status.json
-systemctl status vitrallis-gpu-trace.service
+systemctl show -p Result -p UnitFileState -p ActiveState vitrallis-gpu-status.service vitrallis-gpu-trace.service
 ~/.local/share/vitrallis/current/vitrallis --graphics-test --renderer hardware
 ```
 
-Expect Lima, a devfreq frequency around 297000000 Hz, and a configured trace
-service. The renderer report should say `opengles2`, `Mali400`, SDL backbuffer,
-VSync enabled and GL swap interval 1 verified. These are API checks; they do not
-alone prove that a windowed surface reaches scanout without tearing. The normal
-session also logs `compositor=picom backend=xrender buffering=present-pixmaps`
-and owns an effects-free Picom process in `vitrallis-session.service`. An existing
-compositor is retained and identified as externally managed. Software fallback
-explicitly reports that synchronization is unverified.
+Expect Lima and a devfreq frequency around 297000000 Hz. After a fresh boot,
+the enabled status service should have finished successfully and be inactive.
+The trace service should be disabled and inactive, with no reader mount or
+`trace_configured` field. When tracing starts, check for `trace_configured: true`
+in the status file. A false value indicates a setup failure. The renderer report
+should show `opengles2`, `Mali400`, SDL backbuffer, VSync enabled and GL swap
+interval 1 verified. These API checks alone cannot establish tear-free scanout.
 
-Open Vitrallis Debug's GPU panel and start GPU Pulse. The panel should show Lima,
-Mali-400 / detected device, MHz, changing utilization and `devfreq_monitor`.
+Start the trace service before opening Vitrallis Debug's GPU panel and GPU Pulse.
+The panel should show Lima, the detected Mali-400, MHz, changing utilization
+and `devfreq_monitor`.
 Close Debug before using the exclusive command-line verifier:
 
 ```sh
@@ -109,7 +123,9 @@ no fresh sample. The verifier checks binding, devfreq, current frequency and a
 recent real load record. A reboot-required result must be handled before claiming
 that a newly installed device tree is active.
 
-## Physical validation record
+## Historical Xorg validation with tracing enabled
+
+This record predates the native Wayland session and opt-in tracing.
 
 The USB-connected Debian 13 device runs kernel `6.12.107+deb13-chip`, Mesa
 `25.0.7-2+deb13u1`, SDL2 `2.32.4`, Xorg `21.1.16`, and Picom `12.5`. The native

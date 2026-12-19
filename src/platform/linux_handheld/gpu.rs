@@ -7,9 +7,7 @@ const SETUP: &str = "GPU setup required; rerun PocketCHIP installer.";
 
 /// The Settings surface asks for this notice once per rendered frame; reading
 /// and parsing the status file there cost multiple syscalls per frame on slow
-/// NAND. The installer refuses to run while a Vitrallis session is active, so
-/// the file cannot change underneath a running Shell; a reboot or a relaunch
-/// starts a new process with a fresh cache.
+/// NAND. A reboot or shell relaunch reads the current setup status.
 static NOTICE: OnceLock<Option<&'static str>> = OnceLock::new();
 
 pub fn setup_notice() -> Option<&'static str> {
@@ -54,18 +52,14 @@ fn notice(bytes: &[u8]) -> Option<&'static str> {
         .get("reboot_required")
         .and_then(serde_json::Value::as_bool)
     {
-        Some(true) => Some("Reboot PocketCHIP to activate GPU utilization support."),
-        Some(false) => {
-            if state
-                .get("trace_configured")
-                .and_then(serde_json::Value::as_bool)
-                == Some(true)
-            {
-                None
-            } else {
-                Some("GPU tracing unavailable; rerun PocketCHIP installer.")
+        Some(true) => Some("Reboot PocketCHIP to activate GPU OPP support."),
+        Some(false) => match state.get("trace_configured") {
+            None | Some(serde_json::Value::Bool(true)) => None,
+            Some(serde_json::Value::Bool(false)) => {
+                Some("GPU tracing unavailable; check the trace service.")
             }
-        }
+            Some(_) => Some(INVALID),
+        },
         None => Some(INVALID),
     }
 }
@@ -78,6 +72,7 @@ mod tests {
     fn reboot_notice_survives_missing_trace_and_requires_a_system_restart() {
         let message = notice(br#"{"reboot_required":true,"trace_configured":false}"#);
         assert!(message.is_some_and(|text| text.contains("Reboot PocketCHIP")));
+        assert!(notice(br#"{"reboot_required":false}"#).is_none());
         assert!(notice(br#"{"reboot_required":false,"trace_configured":true}"#).is_none());
         assert!(
             notice(br#"{"reboot_required":false,"trace_configured":false}"#)
