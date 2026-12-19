@@ -455,7 +455,7 @@ checksum = "579a42fc0b8e0c63b76519a339be31bed574929511fa53c1a3acae26eb258f29"
 
 [[package]]
 name = "vitrallis-files"
-version = "1.0.6"
+version = "1.1.0"
 dependencies = [
  "sdl2",
  "vitrallis-native",
@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "vitrallis-native"
-version = "1.0.6"
+version = "1.1.0"
 dependencies = [
  "font8x8",
  "libc",
@@ -473,7 +473,7 @@ dependencies = [
 
 [[package]]
 name = "vitrallis-notepad"
-version = "1.0.6"
+version = "1.1.0"
 dependencies = [
  "sdl2",
  "vitrallis-native",
@@ -481,7 +481,7 @@ dependencies = [
 
 [[package]]
 name = "vitrallis-shell"
-version = "1.0.6"
+version = "1.1.0"
 dependencies = [
  "alsa",
  "dbus",
@@ -498,7 +498,7 @@ dependencies = [
 
 [[package]]
 name = "vitrallis-terminal"
-version = "1.0.6"
+version = "1.1.0"
 dependencies = [
  "libc",
  "sdl2",
