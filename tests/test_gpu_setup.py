@@ -160,12 +160,15 @@ class PlatformPreflight(unittest.TestCase):
 
     def test_read_only_check_validates_both_trees_without_root_or_persistent_writes(self):
         with patch.object(m.os, 'geteuid', return_value=1000), \
+                patch.object(m, 'BATTERY_PAIR'), patch.object(m, 'BATTERY_UNIT'), \
+                patch.object(m, 'stock_battery') as battery, \
                 patch.object(m, 'session_config') as session, \
                 patch.object(m.sys, 'argv', ['platform-setup.py', '--check-user', 'chip']), \
                 patch.object(m, 'atomic') as write, patch.object(m, 'update_dtbs') as update, \
                 patch.object(m.Path, 'mkdir') as mkdir:
             m.main()
         session.assert_called_once_with('chip')
+        battery.assert_called_once_with()
         self.assertEqual(self.transform.call_count, 2)
         write.assert_not_called()
         update.assert_not_called()

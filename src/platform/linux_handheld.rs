@@ -445,6 +445,7 @@ mod tests {
                     "/sys/class/power_supply/axp20x-battery/capacity" => Ok("73".into()),
                     "/sys/class/power_supply/axp20x-battery/status" => Ok(self.status.into()),
                     "/sys/class/power_supply/axp20x-battery/current_now" => Ok(self.current.into()),
+                    "/sys/class/power_supply/axp20x-battery/voltage_now" => Ok("3480000".into()),
                     "/sys/class/power_supply/axp20x-ac/online" => Ok("0".into()),
                     "/sys/class/power_supply/axp20x-usb/online" => Ok(self.online.into()),
                     _ => Err("Missing sample".into()),
@@ -467,14 +468,21 @@ mod tests {
             ("Not charging", "0", "1", Some(false), Some(true)),
             ("Discharging", "-160000", "0", Some(false), Some(false)),
         ] {
-            assert_eq!(
-                battery_status(&Supply {
-                    status,
-                    current,
-                    online
-                }),
-                (capacity, charging, power)
-            );
+            let supply = Supply {
+                status,
+                current,
+                online,
+            };
+            assert_eq!(battery_status(&supply), (capacity, charging, power));
+            let sample = battery::sample(&supply).ok_or("missing AXP20x sample")?;
+            let mut policy = battery::Policy::default();
+            let at = std::time::Duration::from_mins(1);
+            let _first = policy.update(std::time::Duration::from_secs(58), Some(sample));
+            let _next = policy.update(at, Some(sample));
+            let snapshot = battery::state::parse(&policy.encode(sample, at), at)
+                .ok_or("invalid supervisor snapshot")?;
+            assert_eq!((snapshot.charging, snapshot.external), (charging, power));
+            assert_eq!(snapshot.warning.is_some(), charging == Some(false));
         }
         Ok(())
     }
@@ -607,11 +615,20 @@ mod tests {
         assert_eq!(check(&mut policy, 808, 3600, Some(true)), Decision::None);
         assert_eq!(check(&mut policy, 810, 3600, Some(true)), Decision::None);
         assert_eq!(check(&mut policy, 838, 3299, Some(false)), Decision::None);
-        assert_eq!(
-            check(&mut policy, 840, 3299, Some(false)),
-            Decision::Warn05AndPoweroff
-        );
+        let decision = check(&mut policy, 840, 3299, Some(false));
+        assert_eq!(decision, Decision::Warn05AndPoweroff);
         let time = Duration::from_mins(14);
+        let sink = Fake {
+            current: "1",
+            max: "10",
+            writes: RefCell::default(),
+            registers: None,
+        };
+        assert!(battery::dispatch(&sink, decision, time, time).is_err());
+        assert_eq!(
+            sink.writes.borrow().as_slice(),
+            ["systemctl [\"--no-ask-password\", \"poweroff\"]"]
+        );
         let encoded = policy.encode(initial, time);
         let status = battery::state::parse(&encoded, time);
         assert_eq!(

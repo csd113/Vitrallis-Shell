@@ -31,8 +31,8 @@ on the image; use the kernel interface when it is bound.
 The optional [system service](../../../integrations/pocketchip/vitrallis-battery-observe.service)
 runs `vitrallis --observe-battery` without starting SDL, a session or a shell.
 It only logs decisions. It cannot issue a shutdown or display a warning. The
-installer does not deploy it. The stock timers and the files used by
-`pocket-home` remain in service. Running the observer temporarily adds a reader.
+installer does not deploy it. Running the observer temporarily adds a reader.
+Use it only for comparison before enabling native protection.
 
 Every two seconds the observer checks battery presence, reads the AXP20x
 kernel supplies and averages voltage with the previous result in integer mV.
@@ -45,7 +45,7 @@ making a decision. Its clock and warning latches restart with the observer.
 | --- | --- | --- | --- |
 | 15% warning | 60 s | Above 3450 and below 3500 mV, known not charging | Above 3550 mV |
 | 5% warning | 30 s | Below 3375 mV, known not charging | Above 3400 mV |
-| Shutdown | 30 s | Below 3300 mV regardless of charging or external power | Every check |
+| Shutdown | 30 s | Below 3300 mV with valid readings, whether charging or discharging | Every check |
 
 For a supervised comparison on Debian 13.7, first verify the four stock
 timers, their service results, the mount backing `/usr/lib/pocketchip-batt`
@@ -68,10 +68,14 @@ Confirm stock timers and fresh stock readings throughout.
 
 ## Native battery protection and rollback
 
-The optional [supervisor](../../../integrations/pocketchip/vitrallis-battery.service)
-and [temporary handoff](../../../integrations/pocketchip/vitrallis-battery-handoff.service)
-are **not installed or started by the installer**. Leave the stock timers
-enabled. Do not attempt a handoff on the inspected image with missing helpers.
+The [PocketCHIP installer](../pocketchip.md) installs and enables the
+[system supervisor](../../../integrations/pocketchip/vitrallis-battery.service).
+ARM packaging embeds the service and both executable digests in the
+release's platform helper. The desktop sends the launcher bytes and renderer
+digest to the root-owned helper. It verifies the release pins before writing
+the system copy and refuses unmanaged files or unit overrides. A desktop
+update cannot change the privileged executable. Rerun the matching installer
+to update platform support.
 
 The supervisor runs the verified ARM launcher executable as a separate system
 service at `/usr/libexec/vitrallis-battery --protect-battery`. Only use a
@@ -96,22 +100,34 @@ runtime directory and run `vitrallis-wayland --headless --check-battery-overlay`
 It checks the GPU output over a fullscreen demo, the unaffected pixels and
 the restored app frame. This checks rendering only.
 
-Before any authorized transition, qualify emergency dispatch with a mock
-power target, watchdog recovery, warnings on the physical panel and rollback
-on a separate test system. Verify a working stock fallback, including all
-three helper executables in `/usr/bin`, four enabled and active timers and a
-fresh producer. Use a native-only session. Never stop the producer while
-`pocket-home` or another consumer needs the stock indicator files.
+On the audited Debian 13.7 image, `pocketchip-batt.timer` starts a shell
+that invokes `battery.sh` twice per activation. It replaces the voltage
+file and rewrites the charging flag. The `warn15`, `warn05` and `off00`
+services read these values, as does PocketHome. The boot-time warning
+cleanup only clears latches. Vitrallis and its Wayland compositor use
+the supervisor's runtime status instead.
 
-The handoff requires an already running supervisor and greetd, plus a
-root-created `handoff-approved` marker in the supervisor's runtime directory
-after those checks. Starting the handoff stops the four timers for this boot
-only. It does not disable or mask them. Stopping the handoff or losing the
-supervisor requests a fresh stock reading and restarts the timers. Verify
-that all four timers are active and enabled and both stock files are fresh
-before stopping native protection or returning to the stock desktop.
-Remove the approval marker on rollback. A reboot restores the enabled stock
-timers. Do not treat static unit verification as a successful rollback test.
+Setup checks the four enabled timer/service pairs and their scripts against
+the stock image. A changed unit, drop-in, script or any executable stock
+warning or poweroff helper blocks automatic migration before login changes.
+Preserve those installations until their protection path has been qualified.
+The supported image needs none of the three missing legacy commands.
+
+After readiness, the service checks for a native login, fresh status and all
+four active timers. If PocketHome is still running, it leaves the indicators
+alone until the next boot. Otherwise it stops the timers for this boot,
+checks their state and checks sample freshness again. They remain enabled.
+A service exit or failed handoff requests a fresh producer run and restores
+the timers. Stock polling supplies indicators only on this image. If the
+supervisor is down, emergency poweroff is unavailable until it recovers.
+Offline uninstall resumes the stock indicators and retains the independent
+system supervisor for poweroff. Native warnings require the Wayland session.
+
+Check `systemctl status vitrallis-battery.service`, the age of
+`/run/vitrallis-battery/status` and the service journal after setup. In a
+native session after boot the four stock timers should be inactive and
+`/run/vitrallis-battery/retired` present. A missing marker warrants checking
+the journal for a refused handoff. Never drain the battery to test shutdown.
 
 ## Responsiveness and unavailable data
 

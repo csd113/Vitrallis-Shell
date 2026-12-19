@@ -368,13 +368,20 @@ def readme_driver():
         args = [args[0]] + args[2:]
         installer = load('readme_installer', Path(args[1]))
         with patch.object(installer, 'preflight'), patch.object(installer, 'require_stopped_session'), \
-                patch.object(installer, 'setup_platform'), patch.object(installer, 'configure_session'), \
+                patch.object(installer, 'setup_platform'), patch.object(installer.subprocess, 'run') as sudo, \
                 patch.object(installer, 'verify_versions') as probe:
             if len(args) != 5 or args[3] != '--expected-version':
                 raise AssertionError('bootstrap must use the current desktop installer')
             installer.install(Path(args[2]), Path(args[1]).parent, Path.home(), args[4])
+            sudo.assert_called_once()
+            if sudo.call_args.args[0][-2] != '--enable-session':
+                raise AssertionError('installer skipped platform activation')
+            current = Path.home() / '.local/share/vitrallis/current'
+            renderer = hashlib.sha256((current / 'vitrallis-wayland').read_bytes()).digest()
+            if sudo.call_args.kwargs['input'] != renderer + (current / 'vitrallis').read_bytes():
+                raise AssertionError('installer did not pass the active ARM pair')
             self_expected = probe.call_args.args[1]
-            if self_expected != '1.2.3-beta.2':
+            if 'v' + self_expected != json.loads((network / 'releases.json').read_text())[0]['tag_name']:
                 raise AssertionError('release tag was not passed to the installer')
         return subprocess.CompletedProcess(args, 0)
     with patch.object(os, 'geteuid', return_value=1000), patch.object(module, 'fetch', side_effect=fetch), \

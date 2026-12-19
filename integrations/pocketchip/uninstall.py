@@ -142,9 +142,20 @@ MAX_BUNDLE = 384 * 1024 * 1024 + 256
 def configure_session(enable):
     """Only the root-owned platform helper may change the login command."""
     user = pwd.getpwuid(os.getuid()).pw_name
+    payload = None
+    if enable:
+        target = Path.home() / BASE
+        current = pointer(target / 'current')
+        if current is None:
+            raise ValueError('Missing active generation for battery protection')
+        generation = target / current
+        # Never open a desktop-controlled path as root. The installed platform
+        # helper checks both hashes against its own release pins before use.
+        payload = file_digest(generation / 'vitrallis-wayland')
+        payload += read_file(generation / 'vitrallis', 64 * 1024 * 1024)
     subprocess.run(['/usr/bin/sudo', '--', '/usr/bin/python3', '-I',
                     '/usr/libexec/vitrallis-pocketchip-gpu.py',
-                    '--enable-session' if enable else '--disable-session', user], check=True)
+                    '--enable-session' if enable else '--disable-session', user], input=payload, check=True)
 
 
 def exists(path):

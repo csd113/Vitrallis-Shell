@@ -172,12 +172,23 @@ script does not delete APT locks or automatically repair/upgrade the OS.
 Normal Vitrallis uninstall retains these system packages and platform settings.
 
 After installation save your work and reboot when ready. Setup leaves the live
-session alone. The next boot uses the new login command. A manual local install
-with the matching helpers and prerequisites uses
+session alone. The next boot uses the new login command. For a local install,
+use the ARM bundle and matching packaged helpers from the same release.
+The source template lacks the release-specific battery checksums.
 
 ```sh
-python3 integrations/pocketchip/install-session.py /path/to/vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-wayland-v2.vtrbundle
+python3 /path/to/release/install-session.py /path/to/release/vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-wayland-v2.vtrbundle
 ```
+
+## Battery protection
+
+Setup enables a [system battery supervisor](pocketchip/system-status.md#native-battery-protection-and-rollback)
+on the audited Debian 13.7 image. It reads the kernel battery, shows warnings
+over fullscreen Wayland apps and can request emergency poweroff even when the
+desktop is down. Customized stock jobs or existing warning or shutdown
+executables require separate review. Do not remove working helpers to bypass
+the check. Offline removal restores PocketHome indicators and retains the
+system supervisor because this image lacks working stock shutdown commands.
 
 ## GPU platform provisioning
 

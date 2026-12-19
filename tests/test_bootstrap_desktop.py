@@ -52,6 +52,7 @@ class DesktopReadiness(unittest.TestCase):
         patch.object(m.os, 'chown', side_effect=self.chown).start()
         patch.object(m.os, 'chmod', side_effect=self.chmod).start()
         self.reload = patch.object(m, 'run').start()
+        self.battery = patch.object(m, 'battery_session').start()
 
     def chown(self, path, uid, gid, *, follow_symlinks):
         self.assertFalse(follow_symlinks)
@@ -66,14 +67,43 @@ class DesktopReadiness(unittest.TestCase):
         m.session_config('chip')
         self.assertEqual(self.config.read_bytes(), original)
         self.reload.assert_not_called()
+        self.battery.assert_not_called()
         self.assertEqual(self.rule.read_bytes(), m.STOCK_RULE)
         m.session_config('chip', True)
+        self.battery.assert_called_once_with(True)
         installed = self.config.read_bytes()
         parsed = tomllib.loads(installed.decode())
         # Check the complete shell command after greetd adds its own exec.
         command = 'exec ' + parsed['initial_session']['command']
         self.assertEqual(command, 'exec "$HOME/.local/share/vitrallis/launch"')
         self.assertEqual(parsed['default_session']['command'], '/usr/sbin/agreety -c /bin/sh')
+        with patch.object(m, 'RUNTIME', self.config.parent), patch.object(m, 'stock_battery') as audit, \
+                patch.object(m, 'pocket_home_running', return_value=True) as home, \
+                patch.object(m, 'fresh_status') as status, patch.object(m, 'systemctl') as manager:
+            m.battery_ready()
+            manager.assert_not_called()
+            home.return_value = False
+            audit.side_effect = ValueError('Existing battery helper')
+            with self.assertRaisesRegex(ValueError, 'Existing battery helper'):
+                m.battery_ready()
+            manager.assert_not_called()
+            audit.side_effect = None
+            active = '\n'.join(['active'] * 4)
+            inactive = '\n\n'.join(['inactive'] * 4)
+            manager.side_effect = [active, '', inactive, '', active]
+            status.side_effect = [None, ValueError('Stale battery status')]
+            with self.assertRaisesRegex(ValueError, 'Stale battery'):
+                m.battery_ready()
+            marker = m.RUNTIME / 'retired'
+            self.assertFalse(marker.exists())
+            manager.assert_any_call('--job-mode=fail', 'start', 'pocketchip-batt.service', *m.TIMERS)
+            manager.side_effect = [active, '', inactive, '', active]
+            status.side_effect = None
+            m.battery_ready()
+            manager.assert_any_call('stop', *m.TIMERS)
+            self.assertTrue(marker.exists())
+            m.restore_timers()
+            self.assertFalse(marker.exists())
         m.session_config('chip', True)
         self.assertEqual(self.config.read_bytes(), installed)
         self.reload.assert_called_once_with(['/usr/bin/udevadm', 'control', '--reload'])
@@ -84,6 +114,13 @@ class DesktopReadiness(unittest.TestCase):
         self.assertNotIn('666', rule)
         self.assertEqual(list(self.controls.values()), [[1000, 0o664]] * 2)
         m.session_config('chip', False)
+        self.battery.assert_called_with(False)
+        self.assertEqual(self.config.read_bytes(), original)
+        self.assertEqual(self.rule.read_bytes(), m.STOCK_RULE)
+        self.assertEqual(list(self.controls.values()), [[0, 0o666]] * 2)
+        self.battery.side_effect = ValueError('Stale battery status')
+        with self.assertRaisesRegex(ValueError, 'Stale battery'):
+            m.session_config('chip', True)
         self.assertEqual(self.config.read_bytes(), original)
         self.assertEqual(self.rule.read_bytes(), m.STOCK_RULE)
         self.assertEqual(list(self.controls.values()), [[0, 0o666]] * 2)

@@ -114,6 +114,21 @@ def write_release_installer(stage, tag):
     (stage / 'bootstrap.sh.sha256').write_text(hashlib.sha256(script).hexdigest() + '  bootstrap.sh\n')
 
 
+def battery_helper(data, entries):
+    """Pin the privileged copy and its warning renderer to the verified ARM pair."""
+    unit = ROOT / 'integrations/pocketchip/vitrallis-battery.service'
+    if unit.is_symlink() or not unit.is_file() or not 0 < unit.stat().st_size <= 8192:
+        raise ValueError('Missing or unsafe battery service')
+    hashes = {path.name: digest.hex() for path, _, digest in entries}
+    for key, value in (('BATTERY_PAIR', (hashes['vitrallis'], hashes['vitrallis-wayland'])),
+                       ('BATTERY_UNIT', unit.read_bytes())):
+        marker = (key + ' = None\n').encode()
+        if data.count(marker) != 1:
+            raise ValueError('Battery platform helper template mismatch')
+        data = data.replace(marker, (key + ' = ' + repr(value) + '\n').encode())
+    return data
+
+
 def package(directory, target, output, tag, runner=None):
     metadata = json.loads(subprocess.check_output(
         ['cargo', 'metadata', '--no-deps', '--locked', '--format-version', '1'], cwd=ROOT))
@@ -138,6 +153,8 @@ def package(directory, target, output, tag, runner=None):
                 if source.is_symlink() or not source.is_file() or not 0 < source.stat().st_size <= 256 * 1024:
                     raise ValueError('Missing or unsafe ARMv7 Linux helper: ' + helper)
                 data = source.read_bytes()
+                if helper == 'platform-setup.py':
+                    data = battery_helper(data, entries)
                 compile(data, str(source), 'exec')
                 (stage / helper).write_bytes(data)
                 (stage / (helper + '.sha256')).write_text(hashlib.sha256(data).hexdigest() + '  ' + helper + '\n')

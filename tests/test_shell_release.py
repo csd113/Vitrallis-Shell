@@ -206,7 +206,47 @@ class ShellRelease(unittest.TestCase):
         self.package('armv7-unknown-linux-gnueabihf')
         for name in RELEASE.SESSION_HELPERS:
             data = (self.output / name).read_bytes()
-            self.assertEqual(data, (ROOT / 'integrations/pocketchip' / name).read_bytes())
+            if name == 'platform-setup.py':
+                spec = importlib.util.spec_from_file_location('packaged_platform', self.output / name)
+                platform = importlib.util.module_from_spec(spec)
+                with mock.patch.object(sys, 'dont_write_bytecode', True):
+                    spec.loader.exec_module(platform)
+                self.assertEqual(platform.BATTERY_PAIR, tuple(
+                    hashlib.sha256((self.binaries / binary).read_bytes()).hexdigest()
+                    for binary in ('vitrallis', 'vitrallis-wayland')))
+                self.assertEqual(platform.BATTERY_UNIT,
+                                 (ROOT / 'integrations/pocketchip/vitrallis-battery.service').read_bytes())
+                # Exercise the packaged code in this same private release
+                # directory. Only the system manager and sensors are mocked.
+                platform.STATE = platform.RUNTIME = self.root
+                platform.BATTERY = self.root / 'vitrallis-battery'
+                platform.SERVICE = self.root / 'vitrallis-battery.service'
+                payload = bytes.fromhex(platform.BATTERY_PAIR[1]) + self.data
+                with mock.patch.object(platform, 'safe'), mock.patch.object(platform, 'stock_battery'), \
+                        mock.patch.object(platform.sys, 'stdin') as stdin, \
+                        mock.patch.object(platform, 'systemctl') as manager, \
+                        mock.patch.object(platform, 'fresh_status') as status, \
+                        mock.patch.object(platform, 'pocket_home_running', return_value=True):
+                    stdin.buffer.read.return_value = payload + b'changed'
+                    with self.assertRaisesRegex(ValueError, 'packaged build'):
+                        platform.battery_session(True)
+                    manager.assert_not_called()
+                    stdin.buffer.read.return_value = payload
+                    calls = ['', 'not-found', '', str(platform.SERVICE), '', '', '']
+                    status.side_effect = ValueError('Stale battery status')
+                    manager.side_effect = [*calls, '', '']
+                    with self.assertRaisesRegex(ValueError, 'Stale battery'):
+                        platform.battery_session(True)
+                    self.assertFalse(platform.BATTERY.exists())
+                    self.assertFalse(platform.SERVICE.exists())
+                    self.assertFalse((self.root / 'battery.sha256').exists())
+                    status.side_effect = None
+                    manager.side_effect = [*calls, 'active']
+                    platform.battery_session(True)
+                    self.assertEqual(platform.BATTERY.read_bytes(), self.data)
+                    self.assertEqual(platform.SERVICE.read_bytes(), platform.BATTERY_UNIT)
+            else:
+                self.assertEqual(data, (ROOT / 'integrations/pocketchip' / name).read_bytes())
             self.assertEqual((self.output / (name + '.sha256')).read_text(), hashlib.sha256(data).hexdigest() + '  ' + name + '\n')
         installer = self.output / 'bootstrap.sh'
         script = installer.read_bytes()

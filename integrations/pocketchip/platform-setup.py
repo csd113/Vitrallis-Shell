@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Privileged PocketCHIP GPU setup; normal desktop processes remain unprivileged.
+"""Privileged PocketCHIP platform setup. Desktop processes remain unprivileged.
 
 Only the verified CHIP flash-kernel layout is supported. Never install a whole
 reference DTB: merge the device-validated fixed-frequency OPP into the existing
@@ -525,6 +525,172 @@ def apply_panel(expected, rule, controls):
     run(['/usr/bin/udevadm', 'control', '--reload'])
 
 
+# Filled by package-shell-release.py from the exact binaries in the ARM
+# bundle. No digest supplied by the desktop authorizes privileged execution.
+BATTERY_PAIR = None
+BATTERY_UNIT = None
+BATTERY = Path('/usr/libexec/vitrallis-battery')
+SERVICE = Path('/etc/systemd/system/vitrallis-battery.service')
+RUNTIME = Path('/run/vitrallis-battery')
+TIMERS = tuple('pocketchip-' + name + '.timer' for name in ('batt', 'warn15', 'warn05', 'off00'))
+STOCK_HASH = 'e372b17e2ecdd438698e2337940926685cacfcfe587712f3fa104fe68fcdb245'
+
+
+def systemctl(*args):
+    return run(['/usr/bin/systemctl', *args]).decode().strip()
+
+
+def stock_battery():
+    """Only take over the audited Debian writer and its three inert consumers."""
+    digest = hashlib.sha256()
+    units = []
+    for timer in TIMERS:
+        base = timer.removesuffix('.timer')
+        pair = [SERVICE.parent / timer, SERVICE.parent / (base + '.service')]
+        units.extend(p.name for p in pair)
+        for path in [*pair, Path('/usr/sbin') / base]:
+            safe(path, regular=True)
+            digest.update(read_file(path, 16384))
+    if (digest.hexdigest() != STOCK_HASH
+            or systemctl('show', '--property=DropInPaths', '--value', *units)
+            or systemctl('show', '--property=FragmentPath', '--value', *units).split()
+            != [str(SERVICE.parent / unit) for unit in units]):
+        raise ValueError('Custom stock battery units or scripts. Leave existing protection in place')
+    for name in ('pocket-exit-15', 'pocket-exit-5', 'pocket-off'):
+        for directory in ('/usr/local/sbin', '/usr/local/bin', '/usr/sbin', '/usr/bin', '/sbin', '/bin'):
+            if os.access(Path(directory) / name, os.X_OK):
+                raise ValueError('Existing battery helper ' + name + ' requires a qualified migration. '
+                                 'Keeping the stock timers and writer')
+    if systemctl('is-enabled', *TIMERS).splitlines() != ['enabled'] * len(TIMERS):
+        raise ValueError('Unexpected stock battery timer enablement')
+
+
+def pocket_home_running():
+    for comm in Path('/proc').glob('[0-9]*/comm'):
+        try:
+            if comm.read_bytes().strip() == b'pocket-home':
+                return True
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return False
+
+
+def fresh_status():
+    path = RUNTIME / 'status'
+    safe(path, regular=True)
+    fields = read_file(path, 64).split()
+    if (len(fields) != 5 or fields[2] not in (b'0', b'1') or fields[3] not in (b'0', b'1', b'-')
+            or fields[4] not in (b'-', b'low', b'critical')
+            or (fields[1] != b'-' and not 0 <= int(fields[1]) <= 100)):
+        raise ValueError('Missing battery status')
+    now = float(Path('/proc/uptime').read_text().split()[0])
+    if not 0 <= now - int(fields[0]) / 1000 < 4:
+        raise ValueError('Stale battery status')
+
+
+def restore_timers():
+    marker = RUNTIME / 'retired'
+    safe(marker, regular=True)
+    if marker.exists():
+        # Keep the enabled boot configuration. Never replace a shutdown job.
+        systemctl('--job-mode=fail', 'start', 'pocketchip-batt.service', *TIMERS)
+        if systemctl('is-active', *TIMERS).splitlines() != ['active'] * len(TIMERS):
+            raise ValueError('Stock battery timers did not resume')
+        marker.unlink()
+        print('Stock indicators restored. Stock warning and poweroff commands are absent.', flush=True)
+
+
+def battery_ready():
+    # Called after READY=1, outside the installer lock. PocketHome may still
+    # be using its files on the first install until the next login/boot.
+    safe(GREETD, regular=True)
+    login = tomllib.loads(read_file(GREETD, 65536).decode())
+    if login['initial_session']['command'] != NATIVE[1] or pocket_home_running():
+        return
+    stock_battery()
+    if systemctl('is-active', *TIMERS).splitlines() != ['active'] * len(TIMERS):
+        raise ValueError('Unexpected stock timer state')
+    fresh_status()
+    atomic(RUNTIME / 'retired', b'1\n', 0o600)
+    try:
+        systemctl('stop', *TIMERS)
+        if systemctl('show', '--property=ActiveState', '--value', *TIMERS).split() != ['inactive'] * len(TIMERS):
+            raise ValueError('Stock timers still running')
+        fresh_status()
+    except BaseException:
+        restore_timers()
+        raise
+
+
+def battery_session(enable):
+    if not enable:
+        # The original hooks cannot power off this image. Preserve the system
+        # supervisor on return to PocketHome and resume its indicator files.
+        restore_timers()
+        return
+    payload = sys.stdin.buffer.read(64 * 1024 * 1024 + 33)
+    binary = payload[32:]
+    if (not BATTERY_UNIT or len(binary) > 64 * 1024 * 1024 or not binary.startswith(b'\x7fELF')
+            or (hashlib.sha256(binary).hexdigest(), payload[:32].hex()) != BATTERY_PAIR):
+        raise ValueError('Battery supervisor or Wayland renderer differs from the packaged build')
+    stock_battery()
+    receipt = STATE / 'battery.sha256'
+    paths = (BATTERY, SERVICE, receipt)
+    for path in paths:
+        safe(path, regular=True)
+    previous = [read_file(p, limit) if p.exists() else None
+                for p, limit in zip(paths, (64 * 1024 * 1024, 8192, 64))]
+    def fingerprint(program, unit):
+        return hashlib.sha256(hashlib.sha256(program).digest() + unit).hexdigest().encode()
+    new = (binary, BATTERY_UNIT, fingerprint(binary, BATTERY_UNIT))
+    if systemctl('show', '--property=DropInPaths', '--value', SERVICE.name):
+        raise ValueError('Refusing overridden battery service')
+    if any(v is not None for v in previous):
+        if None in previous or previous[2] != fingerprint(*previous[:2]):
+            raise ValueError('Refusing to overwrite unmanaged battery protection')
+        if (systemctl('is-enabled', SERVICE.name) != 'enabled'
+                or systemctl('show', '--property=FragmentPath', '--value', SERVICE.name) != str(SERVICE)):
+            raise ValueError('Unexpected native battery service state')
+        if (tuple(previous) == new and (RUNTIME / 'retired').exists()
+                and systemctl('show', '--property=ActiveState', '--value', SERVICE.name) == 'active'):
+            fresh_status()
+            return
+    elif systemctl('show', '--property=LoadState', '--value', SERVICE.name) != 'not-found':
+        raise ValueError('Unmanaged native battery service')
+    modes = (0o755, 0o644, 0o600)
+    activating = False
+    try:
+        for path, data, mode, old in zip(paths, new, modes, previous):
+            if data != old:
+                atomic(path, data, mode)
+        systemctl('daemon-reload')
+        if (systemctl('show', '--property=FragmentPath', '--value', SERVICE.name) != str(SERVICE)
+                or systemctl('show', '--property=DropInPaths', '--value', SERVICE.name)):
+            raise ValueError('Refusing overridden battery service')
+        activating = True
+        systemctl('enable', SERVICE.name)
+        systemctl('restart', SERVICE.name)
+        fresh_status()
+        if systemctl('is-active', SERVICE.name) != 'active':
+            raise ValueError('Battery protection failed to start')
+        if not (RUNTIME / 'retired').exists() and not pocket_home_running():
+            raise ValueError('Battery timer handoff did not complete')
+    except BaseException:
+        if previous[0] is None and activating:
+            systemctl('disable', '--now', SERVICE.name)
+            print('Native protection unavailable. Stock indicators alone cannot power off.', file=sys.stderr)
+        for path, data, mode in zip(paths, previous, modes):
+            if data is None:
+                path.unlink(missing_ok=True)
+            else:
+                atomic(path, data, mode)
+        systemctl('daemon-reload')
+        if previous[0] is not None and activating:
+            systemctl('restart', SERVICE.name)
+            fresh_status()
+        raise
+
+
 def session_config(username, enable=None):
     """Switch the panel permissions and the two login commands together."""
     user = pwd.getpwnam(username)
@@ -567,6 +733,7 @@ def session_config(username, enable=None):
             if read_file(GREETD, 65536).decode() != original:
                 raise ValueError('Login settings changed during setup')
             atomic(GREETD, candidate.encode(), mode)
+        battery_session(enable)
     except BaseException:
         if candidate != original and read_file(GREETD, 65536) == candidate.encode():
             atomic(GREETD, original.encode(), mode)
@@ -652,6 +819,8 @@ def main():
     group.add_argument('--check-user')
     group.add_argument('--enable-session')
     group.add_argument('--disable-session')
+    group.add_argument('--battery-ready', action='store_true')
+    group.add_argument('--battery-restore', action='store_true')
     group.add_argument('--kernel')
     group.add_argument('--boot', action='store_true')
     group.add_argument('--refresh-status', action='store_true')
@@ -659,10 +828,19 @@ def main():
     group.add_argument('--verify', action='store_true')
     args = parser.parse_args()
     if args.check_user:
+        if not BATTERY_PAIR or not BATTERY_UNIT:
+            raise ValueError('Use the packaged ARM helper with its matching battery supervisor')
+        stock_battery()
         session_config(args.check_user)
         preflight(args.check_user)
         return
     if os.geteuid() != 0: raise ValueError('Platform setup needs root; run through the installer')
+    if args.battery_ready or args.battery_restore:
+        if args.battery_ready:
+            battery_ready()
+        else:
+            restore_timers()
+        return
     public_directory(STATE)
     lock = STATE / 'lock'
     safe(lock, regular=True)
