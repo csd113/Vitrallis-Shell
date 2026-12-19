@@ -22,6 +22,8 @@ text or a documented source offer before that binary is cleared.
 
 ## Components and assets
 
+- Linux controls use the MIT terms for alsa, alsa-sys, dbus and libdbus-sys.
+  The OS supplies libasound and libdbus dynamically.
 - Rust workspace: SDL2 bindings, font8x8 bitmap tables and all locked transitive
   crates are inventoried. font8x8's upstream MIT copyright is retained in the
   collected texts; no external font file is installed by Shell.

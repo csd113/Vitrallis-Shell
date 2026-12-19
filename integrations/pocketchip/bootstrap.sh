@@ -51,7 +51,7 @@ done
 vitrallis_tmp=$(mktemp -d /tmp/vitrallis-setup.XXXXXXXX)
 trap 'rm -rf "$vitrallis_tmp"' 0
 trap 'exit 130' 1 2 15
-vitrallis_packages='curl ca-certificates python3 libsdl2-2.0-0 picom device-tree-compiler python3-tk python3-venv python3-packaging bubblewrap'
+vitrallis_packages='curl ca-certificates python3 libsdl2-2.0-0 libdbus-1-3 picom device-tree-compiler python3-tk python3-venv python3-packaging bubblewrap'
 vitrallis_missing=''
 for vitrallis_package in $vitrallis_packages; do
     if [ "$(dpkg-query -W -f='${Status}' "$vitrallis_package" 2>/dev/null || :)" != 'install ok installed' ]; then

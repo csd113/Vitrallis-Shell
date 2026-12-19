@@ -1,8 +1,8 @@
 #!/bin/sh
-# Requires an image-matched private SDL2 pkg-config directory. Never host SDL.
+# Requires an image-matched private SDL2, ALSA and D-Bus pkg-config directory. Never host SDL.
 set -eu
 cd "$(dirname "$0")/.."
-: "${PKG_CONFIG_LIBDIR:?Set PKG_CONFIG_LIBDIR to the target image SDL2 pkgconfig directory}"
+: "${PKG_CONFIG_LIBDIR:?Set PKG_CONFIG_LIBDIR to the target image SDL2, ALSA and D-Bus pkgconfig directory}"
 : "${VITRALLIS_ARM_GLIBC:=2.36}"
 case "$VITRALLIS_ARM_GLIBC" in
     2.[0-9][0-9]) ;;

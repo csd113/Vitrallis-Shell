@@ -10,6 +10,13 @@ advancing the release compiler. Do not change the global rustup default or add
 background update jobs. Workspace packages inherit `version`,
 `edition`, `rust-version` and shared dependencies.
 
+## Linux status controls
+
+The Shell uses the Linux-only `dbus` and `alsa` bindings to watch the system
+bus and mixer without launching command-line clients. Native and cross builds
+need target pkg-config metadata for SDL2, dbus-1 and alsa. On 32-bit glibc,
+alsa-sys also needs a target C compiler and headers to check the time ABI.
+
 ## Dependency review (2026-11-27)
 
 Nine of the ten direct registry dependencies use their newest non-yanked stable

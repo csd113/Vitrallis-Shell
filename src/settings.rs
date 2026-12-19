@@ -204,7 +204,7 @@ pub struct Settings {
     pub renderer: String,
     pub active_gpu: Option<String>,
     contact: Option<(pointer::ContactId, usize)>,
-    preview: Option<Percent>,
+    pub(crate) preview: Option<Percent>,
 }
 impl Settings {
     pub const fn pointer_visual(&self) -> (usize, Option<Percent>) {

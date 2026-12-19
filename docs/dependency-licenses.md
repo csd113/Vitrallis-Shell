@@ -11,6 +11,20 @@ The separate [Rust binary runtime inventory](rust-runtime-licenses.md) covers
 the Rust 1.100.1 standard library and compiler intrinsics. Resolve any missing
 notice that applies to a shipped binary before clearing a release.
 
+## Linux status controls
+
+Linux links the OS copies of libasound and libdbus. The Rust bindings use
+the MIT option. The C compiler helpers are build dependencies only.
+
+| Crate | Version | Cargo license | Text IDs |
+| --- | --- | --- | --- |
+| alsa | 0.12.2 | Apache-2.0/MIT | 3cc33f8e76680b9c |
+| alsa-sys | 0.6.1 | MIT | 219766b3420f49f6 |
+| cc | 1.15.0 | MIT OR Apache-2.0 | 378f5840b258e277, a60eea8175145316 |
+| dbus | 0.9.12 | Apache-2.0/MIT | de3911c2d98c8bd2 |
+| find-msvc-tools | 0.1.18 | MIT OR Apache-2.0 | 378f5840b258e277, a60eea8175145316 |
+| libdbus-sys | 0.2.7 | Apache-2.0/MIT | de3911c2d98c8bd2 |
+
 ## Arti 2.9.0 companion and Shell workspace refresh
 
 New versions selected by the ARMv7 and x86-64 Linux normal/build graphs

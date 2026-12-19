@@ -1058,7 +1058,13 @@ fn slider(
         .tracks
         .get(index)
         .ok_or("Missing slider track geometry")?;
-    let available = settings.value(index).is_some();
+    // Keep drag feedback and keyboard steps separate from confirmed mixer state.
+    let value = if index == 1 {
+        settings.status.volume
+    } else {
+        settings.value(index)
+    };
+    let available = value.is_some();
     card(canvas, r, settings.selected == index)?;
     let size = r.h.saturating_mul(3_i32) / 5_i32;
     icon(
@@ -1095,7 +1101,6 @@ fn slider(
         scale,
         INK,
     )?;
-    let value = settings.value(index);
     let display = if index == 1 && settings.status.muted == Some(true) {
         "Muted".into()
     } else {
@@ -1116,7 +1121,12 @@ fn slider(
         scale,
         if available { INK } else { MUTED },
     )?;
-    let value_width = value.map_or(0_i32, |percent| {
+    let position = if settings.selected == index && available {
+        settings.preview.or(value)
+    } else {
+        value
+    };
+    let value_width = position.map_or(0_i32, |percent| {
         track.w.saturating_mul(i32::from(percent.value())) / 100_i32
     });
     progress(canvas, track, value_width, false)?;

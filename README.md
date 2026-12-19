@@ -120,7 +120,7 @@ quoting, terminal mode, icons and editing rules.
 
 ## Platforms and current limits
 
-- **Linux builds:** release bundles target x86-64 and ARMv7, with glibc 2.36+ and SDL2 2.26.5+. The one-line installer above is specifically for the supported PocketCHIP desktop, not arbitrary Linux machines.
+- **Linux builds:** release bundles target x86-64 and ARMv7, with glibc 2.36+, SDL2 2.26.5+, libasound.so.2 and libdbus-1.so.3. The one-line installer above is specifically for the supported PocketCHIP desktop, not arbitrary Linux machines.
 - **Development hosts:** macOS can build and preview the shell and native apps; Linux artifacts cannot install there. Desktop/simulator captures establish software behavior, not device support.
 - **Rendering:** SDL hardware acceleration is used when available, with automatic software fallback and a GLES2 compatibility floor. A matching screen size or GPU API alone does not establish hardware support. See [renderer selection](docs/shell.md#sdl-renderer-selection) and [hardware acceleration evidence](docs/hardware-acceleration.md).
 - **Physical validation:** 1.0.4 has host and Linux simulator checks plus the limited physical screenshot session above, but no new full PocketCHIP certification. Earlier 1.0.3 installation, cold-start, keyboard, touch and audible-audio results apply to that candidate; see the [readiness report](docs/release-readiness-2026-10-02.md) and [certification record](docs/release-certification-2026-10-02.md#final-public-candidate). The [device guide](docs/devices/pocketchip.md) records OS/runtime boundaries and outstanding hardware checks.
@@ -140,7 +140,7 @@ Report bugs and suggestions through the [issue forms](https://github.com/csd113/
 use [SECURITY.md](SECURITY.md) for security concerns.
 
 Host development requires the pinned Rust 1.100.1 toolchain, SDL2 development
-libraries and pkg-config. CI also validates latest stable. See
+libraries and pkg-config. Linux builds also require ALSA and D-Bus development libraries. CI also validates latest stable. See
 [contributor setup](CONTRIBUTING.md) and [compiler policy](docs/dependencies.md).
 Build the workspace so the three native apps are available beside the shell:
 

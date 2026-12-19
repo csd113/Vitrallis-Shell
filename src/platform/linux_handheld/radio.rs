@@ -1,88 +1,60 @@
-//! Bounded radio controls with authoritative readback, never optimistic UI state.
-use super::{Hardware, Status, Wifi};
-use crate::platform::system::Radio;
+//! Only a fresh read of the same adapter can confirm a radio change.
+use crate::platform::system::{Radio, Status, Wifi};
 
-pub(super) fn read(io: &impl Hardware, radio: Radio) -> Result<bool, String> {
+pub(super) const fn wifi(enabled: bool, state: u32) -> Option<Wifi> {
+    if !enabled {
+        return Some(Wifi::Off);
+    }
+    match state {
+        30 | 110 | 120 => Some(Wifi::Disconnected),
+        40 | 50 | 60 | 70 | 80 | 90 => Some(Wifi::Connecting),
+        100 => Some(Wifi::Connected),
+        _ => None,
+    }
+}
+
+pub(super) struct Reading {
+    pub path: String,
+    pub enabled: bool,
+    pub connection: Option<Wifi>,
+}
+pub(super) trait Radios {
+    fn read(&self, radio: Radio) -> Result<Reading, String>;
+    fn set(&self, radio: Radio, path: &str, enabled: bool) -> Result<(), String>;
+}
+
+pub(super) fn update(status: &mut Status, radio: Radio, reading: Option<&Reading>) {
+    let enabled = reading.map(|value| value.enabled);
     match radio {
-        Radio::Wifi => match io.command("nmcli", &["radio", "wifi"])?.trim() {
-            "enabled" => Ok(true),
-            "disabled" => Ok(false),
-            _ => Err("Wi-Fi radio state unavailable".into()),
-        },
-        Radio::Bluetooth => powered(&io.command("bluetoothctl", &["--timeout", "1", "show"])?),
+        Radio::Wifi => {
+            status.wifi_enabled = enabled;
+            status.wifi = reading.and_then(|value| value.connection);
+        }
+        Radio::Bluetooth => status.bluetooth = enabled,
     }
 }
-fn powered(output: &str) -> Result<bool, String> {
-    let mut values = output
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("Powered:"));
-    let value = match values.next().map(str::trim) {
-        Some("yes") => true,
-        Some("no") => false,
-        _ => return Err("Bluetooth controller unavailable".into()),
-    };
-    if values.next().is_some() {
-        return Err("Ambiguous Bluetooth power state".into());
-    }
-    Ok(value)
-}
-pub(super) fn connection(io: &impl Hardware, enabled: Option<bool>) -> Option<Wifi> {
-    match enabled {
-        Some(false) => Some(Wifi::Off),
-        Some(true) => io
-            .command(
-                "nmcli",
-                &["-t", "-f", "GENERAL.STATE", "device", "show", "wlan0"],
-            )
-            .ok()
-            .and_then(|state| super::wifi("enabled", &state)),
-        None => None,
-    }
-}
+
 pub(super) fn apply(
-    io: &impl Hardware,
+    io: &impl Radios,
     radio: Radio,
     enabled: bool,
     status: &mut Status,
 ) -> Result<(), String> {
-    if let Err(error) = read(io, radio) {
-        match radio {
-            Radio::Wifi => {
-                status.wifi_enabled = None;
-                status.wifi = None;
-            }
-            Radio::Bluetooth => status.bluetooth = None,
-        }
-        return Err(error);
-    }
-    let value = if enabled { "on" } else { "off" };
-    let result = match radio {
-        Radio::Wifi => io.command("nmcli", &["radio", "wifi", value]),
-        Radio::Bluetooth => io.command("bluetoothctl", &["--timeout", "1", "power", value]),
-    };
-    // bluetoothctl can exit successfully after reporting a D-Bus error in its output.
-    // Only readback can establish success, including when an adapter disappears.
-    let actual = read(io, radio).ok();
-    match radio {
-        Radio::Wifi => {
-            status.wifi_enabled = actual;
-            status.wifi = connection(io, actual);
-            status.ip = super::ip(io);
-        }
-        Radio::Bluetooth => status.bluetooth = actual,
-    }
+    update(status, radio, None);
+    let before = io.read(radio)?;
+    let result = io.set(radio, &before.path, enabled);
+    // A timeout may follow a successful write. Always re-query, including on denial.
+    let after = io.read(radio).ok();
+    update(status, radio, after.as_ref());
     if let Err(error) = &result {
         eprintln!(
-            "level=warn event=radio_command radio={radio:?} requested={enabled} actual={actual:?} error={error:?}"
+            "level=warn event=radio_command radio={radio:?} requested={enabled} error={error:?}"
         );
     }
-    // A command can apply the change before failing or reaching its deadline.
-    // Authoritative readback establishes the result; keep command failures in
-    // the private log even when the requested state was successfully applied.
-    if actual == Some(enabled) {
+    if after.is_some_and(|value| value.path == before.path && value.enabled == enabled) {
         Ok(())
     } else {
-        let _command_output = result
+        result
             .map_err(|error| format!("{} change denied or unavailable: {error}", radio.label()))?;
         Err(format!(
             "{} change not confirmed; check adapter / radio block",
@@ -90,6 +62,11 @@ pub(super) fn apply(
         ))
     }
 }
+
+#[cfg(target_os = "linux")]
+mod bus;
+#[cfg(target_os = "linux")]
+pub(super) use bus::Bus;
 
 #[cfg(test)]
 mod tests {
@@ -107,51 +84,34 @@ mod tests {
         missing: Cell<bool>,
         outcome: CommandOutcome,
         disappear_after_apply: bool,
-        calls: RefCell<Vec<String>>,
-        writes: RefCell<Vec<String>>,
+        calls: RefCell<Vec<Radio>>,
     }
-    impl Hardware for Fake {
-        fn read(&self, _: &str) -> Result<String, String> {
-            Err("missing".into())
-        }
-        fn write(&self, path: &str, value: &str) -> Result<(), String> {
-            self.writes.borrow_mut().push(format!("{path}={value}"));
-            Err("radio controls must use fixed commands, never sysfs writes".into())
-        }
-        fn command(&self, name: &str, args: &[&str]) -> Result<String, String> {
-            self.calls
-                .borrow_mut()
-                .push(format!("{name} {}", args.join(" ")));
+    impl Radios for Fake {
+        fn read(&self, radio: Radio) -> Result<Reading, String> {
+            self.calls.borrow_mut().push(radio);
             if self.missing.get() {
                 return Err("no adapter".into());
             }
-            if matches!(args.last(), Some(&"on" | &"off")) {
-                if self.outcome == CommandOutcome::Deny {
-                    return Err("permission denied".into());
-                }
-                if self.outcome != CommandOutcome::Ignore {
-                    self.enabled.set(args.last() == Some(&"on"));
-                }
-                self.missing.set(self.disappear_after_apply);
-                if self.outcome == CommandOutcome::FailAfterApply {
-                    return Err("command timed out after applying the change".into());
-                }
-                return Ok("Failed to set power: blocked".into());
+            Ok(Reading {
+                path: "/adapter".into(),
+                enabled: self.enabled.get(),
+                connection: wifi(self.enabled.get(), 30),
+            })
+        }
+        fn set(&self, radio: Radio, path: &str, enabled: bool) -> Result<(), String> {
+            self.calls.borrow_mut().push(radio);
+            assert_eq!(path, "/adapter");
+            if self.outcome == CommandOutcome::Deny {
+                return Err("permission denied".into());
             }
-            match name {
-                "nmcli" if args == ["radio", "wifi"] => Ok(if self.enabled.get() {
-                    "enabled"
-                } else {
-                    "disabled"
-                }
-                .into()),
-                "bluetoothctl" => Ok(format!(
-                    "Controller 00:11:22:33:44:55\n Powered: {}\n",
-                    if self.enabled.get() { "yes" } else { "no" }
-                )),
-                "nmcli" => Ok("GENERAL.STATE:30 (disconnected)".into()),
-                _ => Err("missing".into()),
+            if self.outcome != CommandOutcome::Ignore {
+                self.enabled.set(enabled);
             }
+            self.missing.set(self.disappear_after_apply);
+            if self.outcome == CommandOutcome::FailAfterApply {
+                return Err("command timed out after applying the change".into());
+            }
+            Ok(())
         }
     }
     fn fake() -> Fake {
@@ -161,7 +121,6 @@ mod tests {
             outcome: CommandOutcome::Apply,
             disappear_after_apply: false,
             calls: RefCell::default(),
-            writes: RefCell::default(),
         }
     }
     #[test]
@@ -220,16 +179,7 @@ mod tests {
                     Some(enabled)
                 );
             }
-            let command = if radio == Radio::Wifi {
-                "nmcli radio wifi on"
-            } else {
-                "bluetoothctl --timeout 1 power on"
-            };
-            assert!(io.calls.borrow().iter().any(|call| call == command));
-            assert!(
-                io.writes.borrow().is_empty(),
-                "radio controls are command-only"
-            );
+            assert_eq!(*io.calls.borrow(), [radio; 6]);
         }
         Ok(())
     }
@@ -254,18 +204,6 @@ mod tests {
                 },
                 Some(false)
             );
-            assert!(
-                io.writes.borrow().is_empty(),
-                "radio controls are command-only"
-            );
-        }
-        for value in [
-            "",
-            "No default controller available",
-            "Powered: maybe",
-            "Powered: yes\nPowered: no",
-        ] {
-            assert!(powered(value).is_err());
         }
     }
 }

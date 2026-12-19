@@ -10,7 +10,7 @@ behavior or architecture change. See [SECURITY.md](SECURITY.md) for sensitive re
 Install Rust through rustup, SDL2 development libraries, and pkg-config on your
 **development host**. All workspace packages require Rust 1.100.1, which the
 repository pins. On Debian/Ubuntu the native development packages are
-`libsdl2-dev` and `pkg-config`; `python3-tk`, `python3-venv` and
+`libsdl2-dev`, `libasound2-dev`, `libdbus-1-dev` and `pkg-config`; `python3-tk`, `python3-venv` and
 `python3-packaging` support runtime inspection and offline dependency tests.
 An available Lua interpreter (`lua5.3` on Debian/Ubuntu, `lua` in Homebrew) runs
 the Awesome window-readiness and routing regression; CI installs it explicitly.

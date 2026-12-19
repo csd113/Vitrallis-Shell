@@ -284,7 +284,7 @@ pub fn self_test(canvas: &mut Canvas<Window>) -> Result<(), String> {
     let mut texture = creator
         .create_texture_static(PixelFormatEnum::RGBA32, 2, 2)
         .map_err(|e| e.to_string())?;
-    texture.set_blend_mode(BlendMode::NONE);
+    texture.set_blend_mode(BlendMode::None);
     texture
         .update(
             None,

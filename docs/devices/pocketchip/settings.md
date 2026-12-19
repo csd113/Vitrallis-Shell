@@ -50,12 +50,11 @@ a row; Enter or a matched touch release toggles it. Left requests Off and Right
 requests On. The Wi-Fi connections row opens the existing connection manager;
 the main Settings Wi-Fi button also retains that behavior.
 
-Wi-Fi uses the existing [NetworkManager radio switch](https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/nmcli.html).
-Bluetooth controls the [BlueZ default controller power state](https://github.com/bluez/bluez/blob/master/doc/org.bluez.Adapter.rst)
-through `bluetoothctl`. Bluetooth On means powered, not paired or connected.
-The image must supply these utilities/services and allow the session to control
-them. Missing controllers/utilities, denied changes and hardware radio blocks
-are reported without installing packages or changing authorization policy.
+Wi-Fi uses the NetworkManager software radio switch. Bluetooth controls the
+[BlueZ controller power state](https://github.com/bluez/bluez/blob/master/doc/org.bluez.Adapter.rst).
+On means the controller is powered. The system bus and normal session permissions
+govern both switches. Missing controllers or services appear as unavailable.
+The shell leaves authorization policy unchanged.
 
 Both switches run on the existing control worker and confirm state through
 readback. Changes do not freeze input or start another poller. Repeated activation
@@ -75,7 +74,7 @@ A selected timeout is saved atomically with mode 0600 in `~/.config/vitrallis/sc
 
 Time-zone changes use the existing device authorization policy and system zone database; no sudoers or polkit rule is installed. The interactive helper validates its single zone argument against that database and invokes the fixed sudo/timedatectl executables with explicit arguments. Only the password-taking subprocess receives the authentication input. All interactive settings utilities remain owned by the Vitrallis session and return to the additional settings page on exit.
 
-The normal worker continues polling status independently of controls. Timestamped readback prevents an older snapshot from reverting newly applied brightness, volume, timeout, time-zone or radio fields. Bounded, noninteractive helper commands retain the two-second deadline. The deliberate interactive password/calibration applications use the existing supervised app lifecycle instead.
+The control worker watches radio and mixer changes independently of the periodic status snapshot. The volume label reports the measured percentage, including mixer rounding. Timestamped readback protects brightness, timeout and time-zone fields from older snapshots. Bounded, noninteractive helper commands retain the two-second deadline. The deliberate interactive password/calibration applications use the existing supervised app lifecycle instead.
 
 Opening Settings changes no PocketHome binary, Awesome configuration, X startup
 file, calibration implementation, default boot setting, system package or

@@ -1,5 +1,10 @@
 //! Linux sysfs/ALSA controls and session-specific application policy.
+#[cfg(target_os = "linux")]
+mod devices;
 mod gpu;
+#[cfg(target_os = "linux")]
+mod mixer;
+#[cfg(any(target_os = "linux", test))]
 mod radio;
 use super::Platform;
 pub use gpu::setup_notice as gpu_setup_notice;
@@ -30,7 +35,7 @@ impl Platform for LinuxHandheld {
 
 use super::{
     command,
-    system::{Control, Percent, Power, Status, System, Wifi},
+    system::{Control, Percent, Power, Status, System},
 };
 use std::{
     fs::{self, File},
@@ -105,6 +110,10 @@ impl Hardware for Native {
     }
 }
 impl System for LinuxHandheld {
+    #[cfg(target_os = "linux")]
+    fn monitor(&self) -> Option<Box<dyn super::system::Monitor>> {
+        Some(Box::<devices::Devices>::default())
+    }
     fn hardware(&self) -> super::hardware::HardwareInfo {
         super::hardware::HardwareInfo::probe()
     }
@@ -126,9 +135,6 @@ impl System for LinuxHandheld {
         status
     }
     fn control(&mut self, control: Control, status: &mut Status) -> Result<(), String> {
-        if let Control::Radio(radio, enabled) = control {
-            return radio::apply(&Native, radio, enabled, status);
-        }
         if control == Control::ReadTimezone {
             let actual =
                 Native.command("timedatectl", &["show", "--property=Timezone", "--value"])?;
@@ -184,15 +190,8 @@ impl System for LinuxHandheld {
                 let _verified_brightness =
                     status.brightness.ok_or("brightness readback unavailable")?;
             }
-            Control::Volume(_) => {
-                status.volume = None;
-                status.muted = None;
-                let (volume, muted) =
-                    audio(&Native.command("amixer", &["sget", "Power Amplifier"])?)?;
-                status.volume = Some(volume);
-                status.muted = muted;
-            }
-            Control::BatterySaver(_)
+            Control::Volume(_)
+            | Control::BatterySaver(_)
             | Control::Power(_)
             | Control::Timezone(_)
             | Control::ReadTimezone
@@ -245,55 +244,8 @@ fn brightness_percent(io: &impl Hardware) -> Option<Percent> {
 fn brightness_level(percent: Percent) -> u8 {
     (percent.snapped().value() / 10).max(1)
 }
-fn audio(value: &str) -> Result<(Percent, Option<bool>), String> {
-    let mut level = None;
-    let mut muted = None;
-    for field in value
-        .split('[')
-        .skip(1)
-        .filter_map(|s| s.split_once(']').map(|p| p.0))
-    {
-        if let Some(number) = field.strip_suffix('%') {
-            let parsed = Percent::new(number.parse::<u8>().map_err(|e| e.to_string())?)?;
-            if level.is_some_and(|previous| previous != parsed) {
-                return Err("unequal audio channels".into());
-            }
-            level = Some(parsed);
-        } else if matches!(field, "on" | "off") {
-            let parsed = field == "off";
-            if muted.is_some_and(|previous| previous != parsed) {
-                return Err("unequal mute channels".into());
-            }
-            muted = Some(parsed);
-        }
-    }
-    Ok((level.ok_or("missing audio percentage")?, muted))
-}
-fn wifi(radio: &str, state: &str) -> Option<Wifi> {
-    match radio.trim() {
-        "disabled" => Some(Wifi::Off),
-        "enabled" => match state
-            .trim()
-            .strip_prefix("GENERAL.STATE:")?
-            .split_whitespace()
-            .next()?
-        {
-            "30" | "110" | "120" => Some(Wifi::Disconnected),
-            "40" | "50" | "60" | "70" | "80" | "90" => Some(Wifi::Connecting),
-            "100" => Some(Wifi::Connected),
-            _ => None,
-        },
-        _ => None,
-    }
-}
 fn snapshot(io: &impl Hardware) -> Status {
     let (battery, charging, external_power) = battery_status(io);
-    let audio = io
-        .command("amixer", &["sget", "Power Amplifier"])
-        .ok()
-        .and_then(|v| audio(&v).ok());
-    let wifi_enabled = radio::read(io, super::system::Radio::Wifi).ok();
-    let wifi = radio::connection(io, wifi_enabled);
     Status {
         hardware: super::hardware::HardwareInfo::default(),
         saver: super::system::Saver::default(),
@@ -309,13 +261,13 @@ fn snapshot(io: &impl Hardware) -> Status {
         battery,
         charging,
         external_power,
-        wifi,
-        wifi_enabled,
-        bluetooth: radio::read(io, super::system::Radio::Bluetooth).ok(),
+        wifi: None,
+        wifi_enabled: None,
+        bluetooth: None,
         brightness: brightness_percent(io),
         brightness_minimum: Percent::new(10).ok(),
-        volume: audio.map(|v| v.0),
-        muted: audio.and_then(|v| v.1),
+        volume: None,
+        muted: None,
         clock: command::clock(),
         power_controls: cfg!(target_os = "linux"),
     }
@@ -428,7 +380,8 @@ fn kernel_power(
 
 fn apply(io: &impl Hardware, control: Control) -> Result<(), String> {
     match control {
-        Control::Radio(_, _) => Err("Radio control requires readback".into()),
+        Control::Radio(radio, _) => Err(format!("{} unavailable", radio.label())),
+        Control::Volume(_) => Err("Volume unavailable".into()),
         Control::BatterySaver(_) => Err("Battery Saver requires a recovery journal".into()),
         Control::ScreenTimeout(seconds) => display::apply(io, seconds),
         Control::Timezone(_) | Control::ReadTimezone => {
@@ -437,14 +390,6 @@ fn apply(io: &impl Hardware, control: Control) -> Result<(), String> {
         Control::Brightness(value) => {
             let _supported_brightness = brightness(io)?;
             io.write(BRIGHTNESS, &format!("{}\n", brightness_level(value)))
-        }
-        Control::Volume(value) => {
-            let _supported_audio = audio(&io.command("amixer", &["sget", "Power Amplifier"])?)?;
-            io.command(
-                "amixer",
-                &["sset", "Power Amplifier", &format!("{}%", value.value())],
-            )
-            .map(|_| ())
         }
         Control::Power(power) => io
             .command(
@@ -621,24 +566,15 @@ mod tests {
     }
     #[test]
     fn parsers_reject_malformed_data() -> Result<(), String> {
+        use super::radio::wifi;
+        use crate::platform::system::Wifi;
         assert_eq!(byte("0x64\n")?, 100);
         for value in ["64", "0x100", "0xgg", "", "0x01 extra"] {
             assert!(byte(value).is_err());
         }
-        assert_eq!(
-            audio("Mono: Playback 15 [50%] [-5dB] [off]")?,
-            (Percent::new(50)?, Some(true))
-        );
-        for value in ["", "[101%]", "[-1%]", "[50%] [60%]", "[4%] [on] [off]"] {
-            assert!(audio(value).is_err());
-        }
-        assert_eq!(
-            wifi("enabled", "GENERAL.STATE:100 (connected)"),
-            Some(Wifi::Connected)
-        );
-        assert_eq!(wifi("disabled", ""), Some(Wifi::Off));
-        assert_eq!(wifi("enabled", "GENERAL.STATE:20 (unavailable)"), None);
-        assert_eq!(wifi("bad", "GENERAL.STATE:100"), None);
+        assert_eq!(wifi(false, 100), Some(Wifi::Off));
+        assert_eq!(wifi(true, 100), Some(Wifi::Connected));
+        assert_eq!(wifi(true, 20), None);
         Ok(())
     }
     #[test]

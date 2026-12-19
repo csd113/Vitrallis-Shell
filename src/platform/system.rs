@@ -31,6 +31,13 @@ impl Percent {
         })
     }
 }
+#[cfg_attr(
+    not(any(target_os = "linux", test)),
+    expect(
+        dead_code,
+        reason = "Only NetworkManager supplies Wi-Fi states on supported Linux devices"
+    )
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wifi {
     Off,
@@ -96,7 +103,28 @@ pub struct Status {
     pub clock: Option<String>,
     pub power_controls: bool,
 }
+impl Status {
+    pub(super) const fn copy_devices(&mut self, other: &Self) {
+        self.volume = other.volume;
+        self.muted = other.muted;
+        self.wifi_enabled = other.wifi_enabled;
+        self.wifi = other.wifi;
+        self.bluetooth = other.bluetooth;
+    }
+}
+
+/// The control thread owns the subscriptions and serializes events with writes.
+pub trait Monitor: Send {
+    fn poll(&mut self) -> Option<Status>;
+    fn radio(&mut self, radio: Radio, enabled: bool, status: &mut Status) -> Result<(), String>;
+    fn volume(&mut self, value: Percent, status: &mut Status) -> Result<(), String>;
+}
+
 pub trait System: Send + 'static {
+    /// Construct idle state only. All device I/O starts inside the worker.
+    fn monitor(&self) -> Option<Box<dyn Monitor>> {
+        None
+    }
     fn initialize(&mut self) {}
     fn hardware(&self) -> super::hardware::HardwareInfo {
         super::hardware::HardwareInfo::default()
@@ -110,17 +138,74 @@ pub struct Update {
     pub status: Status,
     pub result: Option<Result<(), String>>,
 }
+enum Source {
+    Refresh,
+    Devices,
+    Command(Control, Result<(), String>),
+}
 struct Sample {
     status: Status,
-    result: Option<(Control, Result<(), String>)>,
+    source: Source,
     started: Instant,
 }
+fn run_controls(
+    controls: &mut impl System,
+    monitor: &mut Option<Box<dyn Monitor>>,
+    requests: &mpsc::Receiver<(Control, Status)>,
+    control_results: &mpsc::SyncSender<Sample>,
+) {
+    loop {
+        let request = if let Some(devices) = monitor.as_mut() {
+            if let Some(status) = devices.poll()
+                && control_results
+                    .send(Sample {
+                        status,
+                        source: Source::Devices,
+                        started: Instant::now(),
+                    })
+                    .is_err()
+            {
+                return;
+            }
+            // A queued command or shutdown wakes this wait immediately.
+            match requests.recv_timeout(Duration::from_millis(200)) {
+                Ok(request) => request,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            }
+        } else if let Ok(request) = requests.recv() {
+            request
+        } else {
+            return;
+        };
+        let (command, mut status) = request;
+        let result = match (monitor.as_mut(), command) {
+            (Some(devices), Control::Radio(radio, enabled)) => {
+                devices.radio(radio, enabled, &mut status)
+            }
+            (Some(devices), Control::Volume(value)) => devices.volume(value, &mut status),
+            _ => controls.control(command, &mut status),
+        };
+        if control_results
+            .send(Sample {
+                status,
+                source: Source::Command(command, result),
+                started: Instant::now(),
+            })
+            .is_err()
+        {
+            return;
+        }
+    }
+}
+
 pub struct Worker {
     commands: mpsc::SyncSender<(Control, Status)>,
     updates: mpsc::Receiver<Sample>,
     _stop: mpsc::Sender<()>,
     status: Status,
     controlled: [Option<Instant>; 7],
+    monitored: bool,
     pub pending: bool,
     received: Instant,
     threads: [thread::JoinHandle<()>; 2],
@@ -132,23 +217,11 @@ impl Worker {
         let (stop, stopped) = mpsc::channel();
         let mut controls = backend.clone();
         let control_results = results.clone();
+        let mut monitor = controls.monitor();
+        let monitored = monitor.is_some();
         let control = thread::Builder::new()
             .name("system-control".into())
-            .spawn(move || {
-                while let Ok((command, mut status)) = requests.recv() {
-                    let result = controls.control(command, &mut status);
-                    if control_results
-                        .send(Sample {
-                            status,
-                            result: Some((command, result)),
-                            started: Instant::now(),
-                        })
-                        .is_err()
-                    {
-                        return;
-                    }
-                }
-            })
+            .spawn(move || run_controls(&mut controls, &mut monitor, &requests, &control_results))
             .map_err(|error| format!("control worker: {error}"))?;
         let status_thread = thread::Builder::new()
             .name("system-status".into())
@@ -162,7 +235,7 @@ impl Worker {
                     if results
                         .send(Sample {
                             status,
-                            result: None,
+                            source: Source::Refresh,
                             started,
                         })
                         .is_err()
@@ -195,6 +268,7 @@ impl Worker {
             _stop: stop,
             status: Status::default(),
             controlled: [None; 7],
+            monitored,
             pending: false,
             received: Instant::now(),
             threads: [control, status],
@@ -210,6 +284,7 @@ impl Worker {
             threads,
             status: _,
             controlled: _,
+            monitored: _,
             pending: _,
             received: _,
         } = self;
@@ -218,6 +293,15 @@ impl Worker {
         drop(commands);
         drop(updates);
         drop(stop);
+        // Even a wedged kernel driver must not leave relaunch waiting forever.
+        // On timeout refuse exec so any remaining worker retains its child handles.
+        let waiting = Instant::now();
+        while threads.iter().any(|handle| !handle.is_finished()) {
+            if waiting.elapsed() >= Duration::from_secs(20) {
+                return Err("System workers still busy; relaunch refused".into());
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
         let mut failed = false;
         for handle in threads {
             failed |= handle.join().is_err();
@@ -239,7 +323,7 @@ impl Worker {
         Ok(())
     }
     fn accept(&mut self, sample: Sample) -> Update {
-        let result = if let Some((command, result)) = sample.result {
+        let result = if let Source::Command(command, result) = sample.source {
             self.pending = false;
             match command {
                 Control::Brightness(_) => {
@@ -279,8 +363,22 @@ impl Worker {
                 }
             }
             Some(result)
+        } else if matches!(sample.source, Source::Devices) {
+            // The same sender queues commands and events in device order.
+            // Neither can renew the age of unrelated system data.
+            if (self.status.wifi, self.status.wifi_enabled)
+                != (sample.status.wifi, sample.status.wifi_enabled)
+            {
+                self.status.ip = sample.status.ip;
+                self.controlled[4] = Some(sample.started);
+            }
+            self.status.copy_devices(&sample.status);
+            None
         } else {
             let mut status = sample.status;
+            if self.monitored {
+                status.copy_devices(&self.status);
+            }
             // A slow snapshot may have read a control before a newer write.
             // Keep that write's readback until a snapshot started after it.
             if self.controlled[0].is_some_and(|time| time >= sample.started) {
@@ -440,7 +538,7 @@ mod tests {
                         muted: Some(false),
                         ..Status::default()
                     },
-                    result: Some((Control::Volume(Percent::new(80)?), Ok(()))),
+                    source: Source::Command(Control::Volume(Percent::new(80)?), Ok(())),
                     started: later,
                 })
                 .result
@@ -455,7 +553,7 @@ mod tests {
         };
         let updated = worker.accept(Sample {
             status: stale.clone(),
-            result: None,
+            source: Source::Refresh,
             started: earlier,
         });
         assert_eq!(updated.status.volume, Some(Percent::new(80)?));
@@ -463,7 +561,7 @@ mod tests {
         assert_eq!(updated.status.battery, Some(Percent::new(60)?));
         let refreshed_update = worker.accept(Sample {
             status: stale,
-            result: None,
+            source: Source::Refresh,
             started: later + Duration::from_millis(1),
         });
         assert_eq!(refreshed_update.status.volume, Some(Percent::new(30)?));
@@ -487,7 +585,7 @@ mod tests {
                             bluetooth: Some(false),
                             ..Status::default()
                         },
-                        result: Some((Control::Radio(radio, false), Ok(()))),
+                        source: Source::Command(Control::Radio(radio, false), Ok(())),
                         started: later,
                     })
                     .result
@@ -501,7 +599,7 @@ mod tests {
                 bluetooth: Some(true),
                 ..Status::default()
             },
-            result: None,
+            source: Source::Refresh,
             started: earlier,
         });
         assert_eq!(result.status.wifi_enabled, Some(false));
