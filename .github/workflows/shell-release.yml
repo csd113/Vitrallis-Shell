@@ -91,5 +91,7 @@ jobs:
             case "$RELEASE_TAG" in *-*) prerelease_flag=--prerelease ;; esac
             gh release create "$RELEASE_TAG" $prerelease_flag target/shell-release/* target/arm-shell-release/* \
               --verify-tag --draft --title "$RELEASE_TAG" \
-              --notes "Vitrallis Shell, Terminal, Notepad, Files and shared Arti bundles with SHA-256 checksums for Linux x86-64 and ARMv7, including the PocketCHIP Wayland compositor on ARMv7 and matching session installation/removal helpers and the project LICENSE and third-party notices. Requires glibc 2.36+, SDL2 2.26.5+, libasound.so.2 and libdbus-1.so.3. Review and test artifacts before publishing."
+              --notes "PocketCHIP users on 1.0.6 should keep it installed, save work and choose **Exit Vitrallis**. Use the [one-time v1.1.0 installer](https://github.com/csd113/Vitrallis-Shell/blob/v1.1.0/README.md#install-pocketchip-wayland-110) over SSH as the same user and reboot after success. The 1.0.6 update screen cannot switch to Wayland.
+
+          Vitrallis Shell, Terminal, Notepad, Files and shared Arti bundles with SHA-256 checksums for Linux x86-64 and ARMv7, including the PocketCHIP Wayland compositor on ARMv7 and matching session installation/removal helpers and the project LICENSE and third-party notices. Requires glibc 2.36+, SDL2 2.26.5+, libasound.so.2 and libdbus-1.so.3. Review and test artifacts before publishing."
           fi

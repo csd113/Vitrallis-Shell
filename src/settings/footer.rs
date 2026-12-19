@@ -90,6 +90,7 @@ impl Settings {
                         self.updater.state,
                         crate::updater::State::Idle
                             | crate::updater::State::Current
+                            | crate::updater::State::InstallerRequired(_)
                             | crate::updater::State::Available(_)
                             | crate::updater::State::Failed(_)
                     ) =>

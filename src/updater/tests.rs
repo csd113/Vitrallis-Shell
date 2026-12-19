@@ -174,6 +174,23 @@ fn armhf_beta_selects_the_standard_arm_artifact_and_verifies_download()
     *value
         .pointer_mut("/assets/0/browser_download_url")
         .ok_or("Missing asset field fixture")? = url.clone().into();
+    let mut migration = value.clone();
+    *migration
+        .pointer_mut("/assets/0/name")
+        .ok_or("Missing name")? = name.replace("-wayland-v2", "-wayland-v3").into();
+    *migration
+        .pointer_mut("/assets/0/browser_download_url")
+        .ok_or("Missing URL")? = url.replace("-wayland-v2", "-wayland-v3").into();
+    let listing = mock(&[migration])?;
+    let notice = check(&listing, "0.1.0-beta.1", arm)?;
+    assert!(matches!(notice, State::InstallerRequired(_)));
+    assert!(notice.detail().contains("0.1.0-beta.2"));
+    assert!(
+        notice
+            .detail()
+            .contains("github.com/csd113/Vitrallis-Shell/releases")
+    );
+    assert_eq!(listing.requests.borrow().len(), 1);
     let mut transport = mock(&[value])?;
     drop(transport.responses.insert(url, Ok(b"shell".to_vec())));
     let State::Available(release) = check(&transport, "0.1.0-beta.1", arm)? else {

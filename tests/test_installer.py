@@ -228,6 +228,24 @@ else:
         self.assertEqual(self.config.read_bytes(), before)
         self.assertFalse((self.target / '.installation-pending').exists())
 
+        # The same shortcut must block a desktop migration before system setup,
+        # even if an edited receipt claims that the shortcut belongs to us.
+        path = self.target / 'installed.json'
+        receipt = json.loads(path.read_bytes())
+        del receipt['session']
+        receipt['desktop_sha256'] = hashlib.sha256(desktop.read_bytes()).hexdigest()
+        path.write_text(json.dumps(receipt))
+        old = os.readlink(self.target / 'current')
+        with patch.object(m, 'X11_GENERATION', old), \
+                patch.object(m, 'X11_SHELL', hashlib.sha256(self.payload).hexdigest()), \
+                patch.object(m, 'setup_platform') as setup:
+            with self.assertRaisesRegex(ValueError, 'Edited 1.0.6 desktop shortcut'):
+                self.install()
+            setup.assert_not_called()
+        self.assertEqual(desktop.read_text(), 'user shortcut')
+        self.assertEqual(os.readlink(self.target / 'current'), old)
+        self.assertEqual(json.loads(path.read_bytes()), receipt)
+
     def test_symlinked_backup_root_is_rejected_before_mutation(self):
         outside = self.home / 'outside'
         outside.mkdir()

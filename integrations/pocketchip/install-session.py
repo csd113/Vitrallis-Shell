@@ -85,7 +85,13 @@ def preflight():
     require_stopped_session()
 
 
-def require_stopped_session():
+def require_stopped_session(*, x11=False):
+    if x11:
+        state = subprocess.check_output(
+            ['/usr/bin/systemctl', '--user', 'show', 'vitrallis-session.service',
+             '--property=ActiveState', '--value'], timeout=8, text=True)
+        if state.strip() != 'inactive':
+            raise ValueError('Stop the Vitrallis 1.0.6 desktop before upgrading')
     stage = Path.home() / '.local/share/vitrallis/.vitrallis-update'
     path = stage / 'session'
     safe(path)
@@ -258,11 +264,7 @@ def install(bundle, source, home, expected_version=None):
             generation.mkdir(mode=0o755)
             digest = extract_bundle(bundle, generation)
             verify_versions(generation, expected_version)
-            receipt = target / 'installed.json'
-            if receipt.exists():
-                validate_receipt(json.loads(read_file(receipt)))
-            setup_platform(source)
-            install_locked(generation, digest, home, inputs)
+            install_locked(generation, digest, home, inputs, source)
 
 
 def setup_platform(source):
@@ -320,7 +322,55 @@ def tor_defaults(home, writes):
     return directories
 
 
-def install_locked(generation, digest, home, inputs):
+X11_GENERATION = 'generations/845153458f324f67dd54616d5296ff8f2593d1c5bf87e9af0457c32316ef00be'
+X11_SHELL = 'eb72bbd5ad9a0ab318a0b032db87f6c63b06d9f913f847e986b8f245810b3d97'
+X11_STARTUP = re.compile(
+    rb'(?m)^[ \t]*(?P<block>-- BEGIN Vitrallis startup\n-- Replaces: '
+    rb"""(?P<command>awful\.spawn(?:\.with_shell)?\((?P<q>['"])pocket-home(?P=q)(?:,[ \t]*false)?\))"""
+    rb"\nrequire\('awful'\)\.spawn\(\{os\.getenv\('HOME'\) \.\. '/\.local/share/vitrallis/launch'\}, false\)"
+    rb'\n-- END Vitrallis startup)[ \t]*\r?$')
+
+
+def desktop_transition(home, receipt, recovery, old_pointer, writes, previous):
+    """Retire only the two managed desktop hooks from the published 1.0.6 build."""
+    target = home / '.local/share/vitrallis'
+    restored = recovery.get('restored_startup')
+    if (old_pointer != X11_GENERATION or set(receipt) != set(HELPERS) | {'schema', 'launch', 'desktop_sha256'}
+            or receipt['schema'] != 1 or (recovery and not restored)):
+        raise ValueError('Unrecognized desktop installation. Use its original uninstaller first')
+    require_stopped_session(x11=True)
+    for name in HELPERS + ('launch',):
+        if not re.fullmatch('[0-9a-f]{64}', receipt[name]) or not (target / name).is_file():
+            raise ValueError('Invalid 1.0.6 helper: ' + name)
+    # An in-app upgrade may have retained helpers from an earlier installer.
+    # Check those against the receipt and identify the release by its active shell.
+    if file_digest(target / old_pointer / 'vitrallis').hex() != X11_SHELL:
+        raise ValueError('Modified 1.0.6 shell')
+    desktop = home / '.local/share/applications/vitrallis.desktop'
+    safe(desktop)
+    if desktop.exists():
+        shortcut = read_file(desktop)
+        expected = ('[Desktop Entry]\nType=Application\nName=Vitrallis\nExec="' +
+                    str(target / 'launch') + '"\nTerminal=false\nCategories=System;\n').encode()
+        if shortcut != expected or hashlib.sha256(shortcut).hexdigest() != receipt['desktop_sha256']:
+            raise ValueError('Edited 1.0.6 desktop shortcut')
+        writes[desktop] = (None, 0)
+        previous[desktop] = (shortcut, stat.S_IMODE(desktop.stat().st_mode))
+    awesome = home / '.config/awesome/rc.lua'
+    original = read_file(awesome)
+    if restored and b'Vitrallis startup' not in original and hashlib.sha256(original).hexdigest() == restored:
+        return restored
+    match = X11_STARTUP.search(original)
+    if match is None or original.count(b'Vitrallis startup') != 2:
+        raise ValueError('Edited or duplicate 1.0.6 startup block')
+    content = original[:match.start('block')] + match['command'] + original[match.end('block'):]
+    mode = stat.S_IMODE(awesome.stat().st_mode)
+    writes[awesome] = (content, mode)
+    previous[awesome] = (original, mode)
+    return hashlib.sha256(content).hexdigest()
+
+
+def install_locked(generation, digest, home, inputs, source):
     target = home / '.local/share/vitrallis'
     helpers = inputs
     generations = target / 'generations'
@@ -342,11 +392,12 @@ def install_locked(generation, digest, home, inputs):
     tor_directories = tor_defaults(home, writes)
     receipt_path = target / 'installed.json'
     safe(receipt_path)
-    receipt = json.loads(read_file(receipt_path)) if receipt_path.exists() else {}
+    receipt_bytes = read_file(receipt_path) if receipt_path.exists() else None
+    receipt = json.loads(receipt_bytes) if receipt_bytes is not None else {}
     if not isinstance(receipt, dict):
         raise ValueError('Malformed installation receipt')
-    if receipt:
-        # Require the current helper inventory; do not silently adopt an obsolete layout.
+    x11 = receipt_bytes is not None and 'session' not in receipt
+    if receipt_bytes is not None and not x11:
         validate_receipt(receipt)
     marker = target / '.installation-pending'
     safe(marker)
@@ -363,29 +414,43 @@ def install_locked(generation, digest, home, inputs):
             not isinstance(values, list) or any(v is not None and not isinstance(v, str) for v in values)
             for values in pending.values()):
         raise ValueError('Malformed installation recovery marker')
-    for path in writes:
-        if path.parent == target and path.exists():
-            safe(path)
-            if hashlib.sha256(read_file(path, 64 * 1024 * 1024)).hexdigest() not in [receipt.get(path.name)] + pending.get(path.name, []):
-                raise ValueError('Unmanaged or edited installed file: ' + str(path))
+    previous = {}
+    transition = {}
+    if receipt_bytes is not None:
+        previous[receipt_path] = (receipt_bytes, stat.S_IMODE(receipt_path.stat().st_mode))
+    if old_pointer == X11_GENERATION and not x11:
+        if not receipt or not recovery.get('restored_startup'):
+            raise ValueError('Missing 1.0.6 installation or migration receipt')
+        transition['restored_startup'] = recovery['restored_startup']
+    if x11:
+        transition['restored_startup'] = desktop_transition(
+            home, receipt, recovery, old_pointer, writes, previous)
+        print('Upgrading 1.0.6 to native Wayland. Setup will change the next login '
+              'and retire the managed Awesome startup and desktop shortcut.', flush=True)
     hashes = {p.name: hashlib.sha256(v[0]).hexdigest()
               for p, v in writes.items() if p.parent == target}
     hashes['session'] = 'wayland'
     hashes['schema'] = 1
     writes[receipt_path] = (json.dumps(hashes).encode(), 0o600)
-    previous = {}
     for path in writes:
         safe(path)
-        previous[path] = (read_file(path, 64 * 1024 * 1024), stat.S_IMODE(path.stat().st_mode)) if path.exists() else None
+        if path not in previous:
+            previous[path] = (read_file(path, 64 * 1024 * 1024), stat.S_IMODE(path.stat().st_mode)) if path.exists() else None
+        if path.parent == target and path != receipt_path and previous[path] is not None:
+            expected = [receipt.get(path.name)] + pending.get(path.name, [])
+            if hashlib.sha256(previous[path][0]).hexdigest() not in expected:
+                raise ValueError('Unmanaged or edited installed file: ' + str(path))
+    setup_platform(source)
     backup = home / '.local/share/vitrallis-backups' / str(time.time_ns())
     safe(backup / 'paths.json')
     make_directories(backup.parent)
     backup.mkdir(mode=0o700)
-    for index, (path, old) in enumerate(previous.items()):
+    for index, path in enumerate(writes):
+        old = previous[path]
         if old is not None:
             atomic(backup / str(index), old[0], 0o600)
     atomic(backup / 'paths.json', json.dumps([str(p) for p in writes]).encode(), 0o600)
-    atomic(marker, json.dumps({'schema': 1, 'receipt': hashes, 'hashes': {
+    atomic(marker, json.dumps({'schema': 1, 'receipt': hashes, **transition, 'hashes': {
         p.name: [hashlib.sha256(old[0]).hexdigest() if old else None,
                  hashlib.sha256(writes[p][0]).hexdigest()]
         for p, old in previous.items() if p.parent == target}}).encode(), 0o600)
@@ -410,11 +475,17 @@ def install_locked(generation, digest, home, inputs):
             if current != (old[0] if old else None):
                 raise ValueError('Installation file changed; retry: ' + str(path))
             changed.append(path)
-            atomic(path, content, mode)
+            if content is None:
+                path.unlink()
+            else:
+                atomic(path, content, mode)
         if pointer(current_link) != old_pointer:
             raise ValueError('Active build changed during installation')
         # Reinstalling the active bundle must retain the existing rollback choice.
-        if old_pointer is not None and old_pointer != new_pointer:
+        if transition:
+            # Never expose an X11 generation as a Wayland rollback choice.
+            (target / 'previous').unlink(missing_ok=True)
+        elif old_pointer is not None and old_pointer != new_pointer:
             atomic_pointer(target / 'previous', old_pointer)
         atomic_pointer(current_link, new_pointer)
         configure_session(True)
@@ -429,12 +500,17 @@ def install_locked(generation, digest, home, inputs):
                 (target / 'previous').unlink(missing_ok=True)
             else:
                 atomic_pointer(target / 'previous', old_previous)
+        rolled_back = True
         for path in reversed(changed):
             safe(path)
-            if not path.exists() or read_file(path, 64 * 1024 * 1024) != writes[path][0]:
-                # Preserve concurrent user edits; leave the repair marker intact.
-                continue
+            current = read_file(path, 64 * 1024 * 1024) if path.exists() else None
             old = previous[path]
+            if current == (old[0] if old else None):
+                continue
+            if current != writes[path][0]:
+                # Preserve concurrent user edits; leave the repair marker intact.
+                rolled_back = False
+                continue
             if old is None:
                 path.unlink(missing_ok=True)
             else:
@@ -442,6 +518,8 @@ def install_locked(generation, digest, home, inputs):
         for directory in reversed(created_tor):
             try: directory.rmdir()
             except OSError: pass  # Preserve any concurrent service data.
+        if x11 and rolled_back and not recovery:
+            marker.unlink()
         raise
     marker.unlink()
     print('Installed:', target)

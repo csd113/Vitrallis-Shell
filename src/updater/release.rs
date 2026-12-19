@@ -66,6 +66,30 @@ pub(super) fn latest<'a>(
     })
 }
 
+/// A different session contract needs system setup. Never use its bundle as
+/// a substitute, or hide a broken matching asset behind an installer notice.
+pub(super) fn requires_installer(release: &Value, name: &str) -> Result<bool, String> {
+    const ARM: &str = "vitrallis-armv7-unknown-linux-gnueabihf-";
+    let assets = release["assets"]
+        .as_array()
+        .ok_or("Release assets are missing")?;
+    if !name.starts_with(ARM)
+        || assets
+            .iter()
+            .any(|item| item["name"].as_str() == Some(name))
+    {
+        return Ok(false);
+    }
+    let tag = field(release, "tag_name")?;
+    for item in assets {
+        let other = field(item, "name")?;
+        if other == "bootstrap.sh" || (other.starts_with(ARM) && other.ends_with(".vtrbundle")) {
+            return asset(assets, tag, other, MAX_BINARY).map(|value| value.is_some());
+        }
+    }
+    Ok(false)
+}
+
 pub(super) fn select(release: &Value, version: Version, name: String) -> Result<Release, String> {
     let tag = field(release, "tag_name")?;
     let assets = release["assets"]

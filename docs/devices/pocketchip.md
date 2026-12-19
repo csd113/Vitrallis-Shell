@@ -2,8 +2,33 @@
 
 The PocketCHIP build starts the native Wayland compositor directly from the
 stock greetd login on VT7. The shell and apps use the built-in 480×272 panel.
-There is no Xorg, Awesome, Picom or XWayland in the session. Desktop files
-and the original PocketHome configuration stay untouched.
+There is no Xorg, Awesome, Picom or XWayland in the session. Fresh installs
+leave desktop files and the original PocketHome configuration untouched.
+
+## Upgrading from 1.0.6
+
+Keep 1.0.6 installed. Its update screen can report “No shell build is available
+for this platform” because it only accepts X11 builds. After v1.1.0 is published,
+save your work, close apps and choose **Exit Vitrallis**. Over SSH as the same
+desktop user, run the [pinned v1.1.0 command](../../README.md#install-pocketchip-wayland-110).
+Allow setup to configure the system and reboot after success.
+
+Setup verifies the managed installation, restores the original PocketHome
+command inside Awesome and removes the matching Vitrallis desktop shortcut.
+It keeps other configuration, files, app saves and App Center data.
+
+- **If setup fails during activation**, a completed rollback restores the
+  1.0.6 build, helpers and Awesome startup. If a file was edited, review the
+  named file and any copies in `~/.local/share/vitrallis-backups/`. After an
+  interruption, rerun the pinned installer before rebooting. Keep recovery
+  markers intact.
+- **After success**, repair Wayland with the same installer or use the
+  [offline uninstaller](../../README.md#uninstall) to return to PocketHome.
+  **Restore** only switches between compatible six-executable Wayland builds.
+  It cannot restore the X11 login or 1.0.6 helpers.
+- **For later compatible updates**, use **Software Updates**. Start a new
+  login to use the updated compositor. If the update screen asks for an
+  installer, open the indicated release and follow its PocketCHIP instructions.
 
 ## Prerequisites and release selection
 
@@ -11,7 +36,6 @@ Use the normal auto-login account on Debian 12 or 13 ARMv7 hard-float with
 the stock enabled greetd service, systemd-logind, CHIP flash-kernel layout,
 PocketCHIP XKB symbols and sudo access. Keep 128 MiB free on each of the
 system, home and temporary filesystems plus room for missing Debian packages.
-Remove an older desktop integration with its original uninstaller first.
 
 **Development branch:** the public commands below track main and published
 releases. They will install this session only after both the bootstrap and a

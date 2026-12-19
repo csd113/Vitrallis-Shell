@@ -1375,14 +1375,18 @@ fn timeout_label(timeout: Option<u16>) -> String {
     )
 }
 
-fn update_panel(canvas: &mut Screen, layout: &Layout, settings: &Settings) -> Result<(), String> {
+fn update_detail(
+    settings: &Settings,
+    confirming: Option<crate::settings::UpdateConfirmation>,
+) -> String {
     use crate::{settings::UpdateConfirmation, updater::State};
-    let geometry = PanelLayout::new(layout);
-    let confirming = settings
-        .update_confirmation
-        .as_ref()
-        .map(|(confirmation, _)| *confirmation);
-    let detail = match (confirming, &settings.updater.state) {
+    match (confirming, &settings.updater.state) {
+        (Some(UpdateConfirmation::Install), State::Available(release))
+            if cfg!(all(target_os = "linux", target_arch = "arm")) => format!(
+            "Install Vitrallis Shell {}?\nDownload size: {} MB\nUpdates Shell, apps, Arti and the compositor.\nStart a new login session for the compositor.",
+            release.version,
+            release.download_size_mb()
+        ),
         (Some(UpdateConfirmation::Install), State::Available(release)) => format!(
             "Install Vitrallis Shell {}?\nDownload size: {} MB\nShell, Terminal, Notepad, Files and Arti are replaced together.\nRelaunch after installation.",
             release.version,
@@ -1393,7 +1397,17 @@ fn update_panel(canvas: &mut Screen, layout: &Layout, settings: &Settings) -> Re
         }
         (Some(UpdateConfirmation::Restore), _) => "Restore the retained previous build?\nThe active build is kept as the new previous build.\nApps and user data are not changed.\nRelaunch Shell to start the restored build.".into(),
         (None, _) => settings.updater.detail(),
-    };
+    }
+}
+
+fn update_panel(canvas: &mut Screen, layout: &Layout, settings: &Settings) -> Result<(), String> {
+    use crate::updater::State;
+    let geometry = PanelLayout::new(layout);
+    let confirming = settings
+        .update_confirmation
+        .as_ref()
+        .map(|(confirmation, _)| *confirmation);
+    let detail = update_detail(settings, confirming);
     let message = format!("Running Vitrallis Shell {}\n{detail}", display_version());
     let top = layout.title.h.saturating_add(8_i32);
     let line_height = 12_i32.saturating_mul(layout.text_scale);
@@ -1506,7 +1520,9 @@ const fn update_action(
                 durable: _,
                 relaunch: _,
             } => "Relaunch Shell",
-            State::Idle | State::Current | State::Failed(_) => "Check for Updates",
+            State::Idle | State::Current | State::InstallerRequired(_) | State::Failed(_) => {
+                "Check for Updates"
+            }
         },
     }
 }

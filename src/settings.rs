@@ -620,6 +620,7 @@ impl Settings {
             State::Idle => format!("Version {}", crate::updater::settings_display_version()),
             State::Checking => "Checking for updates...".into(),
             State::Current => "Up to date".into(),
+            State::InstallerRequired(_) => "PocketCHIP installer required".into(),
             State::Available(release) => format!("Version {} available", release.version),
             State::Downloading { received, total } => format!(
                 "Downloading {}%",

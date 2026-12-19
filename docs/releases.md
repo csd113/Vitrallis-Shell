@@ -1,5 +1,24 @@
 # Release validation and assets
 
+## 1.1.0 — PocketCHIP Wayland upgrade (unreleased)
+
+**Coming from 1.0.6?** Keep it installed. Save your work, close apps and choose
+**Exit Vitrallis**. Once v1.1.0 is published, run the
+[pinned installer](../README.md#install-pocketchip-wayland-110) over SSH as the
+same user and reboot after success. This changes login, backlight access and
+battery protection while preserving personal data. X11-only apps require a port.
+
+The 1.0.6 updater selects the newest stable release before checking its bundle.
+It cannot show migration notes or find an intermediate build once 1.1.0 is
+listed. Publish the complete v1.1.0 installer with these instructions. No
+intermediate version is needed.
+
+For future releases, keep the same bundle name only when the installed
+session, system services and helpers remain compatible. If they must change,
+use a new bundle contract, omit the old asset and include the pinned installer
+and upgrade instructions. Software Updates then directs users to the release
+without replacing their working build.
+
 ## 1.0.6 — App Center fixes
 
 - Older PocketCHIP Places installs can update from App Center to the official

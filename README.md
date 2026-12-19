@@ -13,6 +13,8 @@ the stock login. The launcher and bundled apps use SDL2.
 
 This README describes 1.1.0. For an installable build, check
 [GitHub Releases](https://github.com/csd113/Vitrallis-Shell/releases).
+**Running 1.0.6?** Use the [one-time PocketCHIP upgrade](#install-pocketchip-wayland-110)
+when v1.1.0 is published. Keep your current installation in place.
 
 ## What's new in 1.1.0
 
@@ -94,16 +96,28 @@ prerequisites, system changes and recovery procedure.
 ```
 
 The public command tracks `main` and the latest compatible published release.
-It does not install an unpublished development branch. Remove an older desktop
-integration with its matching uninstaller before switching to Wayland.
+It does not install an unpublished development branch.
 
 ### Install PocketCHIP Wayland 1.1.0
 
-When v1.1.0 is available on [GitHub Releases](https://github.com/csd113/Vitrallis-Shell/releases), this command installs that exact version:
+**Upgrade from 1.0.6 in place.** Software Updates on 1.0.6 may report
+“No shell build is available for this platform”. Moving from X11 to Wayland
+requires a one-time change to the login and system services.
+
+1. Save your work, close apps and choose **Exit Vitrallis**. Leave 1.0.6 installed.
+2. Once [v1.1.0 is published](https://github.com/csd113/Vitrallis-Shell/releases),
+   sign in over SSH as the same desktop user and run the pinned command below.
+   Approve the requested system setup when prompted.
+3. Reboot only after setup succeeds. Settings, documents and App Center data
+   stay in place. X11-only apps need a Wayland port. If setup stops, see
+   [upgrade recovery](docs/devices/pocketchip.md#upgrading-from-106).
 
 ```sh
 (set -eu; PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH; umask 077; setup=$(mktemp -d /tmp/vitrallis-entry.XXXXXXXX); trap 'rm -rf "$setup"' 0; trap 'exit 130' 1 2 15; curl -q -fSL --proto '=https' --proto-redir '=https' --max-redirs 5 --connect-timeout 10 --max-time 30 --max-filesize 262144 https://github.com/csd113/Vitrallis-Shell/releases/download/v1.1.0/bootstrap.sh -o "$setup/bootstrap.sh"; sh "$setup/bootstrap.sh")
 ```
+
+Later compatible builds install through **Software Updates**. If it says an
+installer is required, follow the named release's PocketCHIP instructions.
 
 ## First launch and controls
 

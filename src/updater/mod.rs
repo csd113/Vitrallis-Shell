@@ -38,6 +38,7 @@ pub enum State {
     Idle,
     Checking,
     Current,
+    InstallerRequired(Version),
     Available(Release),
     Downloading {
         received: u64,
@@ -75,6 +76,12 @@ impl State {
             Self::Idle => "Check the official shell releases".into(),
             Self::Checking => "Checking GitHub for shell updates...".into(),
             Self::Current => "Vitrallis is up to date.".into(),
+            Self::InstallerRequired(version) => format!(
+                "Version {version} needs a PocketCHIP installer.\n\
+                 Keep this build installed. Open the release notes at\n\
+                 github.com/csd113/Vitrallis-Shell/releases\n\
+                 Follow the PocketCHIP upgrade steps for {version}."
+            ),
             Self::Available(release) => format!(
                 "New version available: {}\nDownload size: {} MB",
                 release.version,
@@ -223,7 +230,11 @@ impl Updater {
     pub fn request_restore(&mut self) {
         if matches!(
             self.state,
-            State::Idle | State::Current | State::Available(_) | State::Failed(_)
+            State::Idle
+                | State::Current
+                | State::InstallerRequired(_)
+                | State::Available(_)
+                | State::Failed(_)
         ) {
             self.restore_error = None;
             self.restore_requested = true;
@@ -408,9 +419,12 @@ fn check(
             let available = version.to_string();
             return target()
                 .and_then(|selected_target| {
-                    release::select(latest, version, selected_target.artifact())
+                    let name = selected_target.artifact();
+                    if release::requires_installer(latest, &name)? {
+                        return Ok(State::InstallerRequired(version));
+                    }
+                    release::select(latest, version, name).map(State::Available)
                 })
-                .map(State::Available)
                 .map_err(|error| format!("Version {available} available; {error}"));
         }
     }
