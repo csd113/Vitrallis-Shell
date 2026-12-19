@@ -40,6 +40,9 @@ pub fn run() -> Result<(), String> {
     if args.first().is_some_and(|s| s == "--demo-child") {
         return demo_child(&args);
     }
+    if args == ["--observe-battery"] {
+        return platform::linux_handheld::battery::observe();
+    }
     if args.first().is_some_and(|s| s == "--set-timezone") {
         if args.len() != 2 {
             return Err("Time zone helper requires one zone".into());

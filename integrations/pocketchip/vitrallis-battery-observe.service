@@ -1,0 +1,19 @@
+[Unit]
+Description=Observe PocketCHIP battery policy without taking power actions
+After=systemd-modules-load.service
+
+[Service]
+Type=exec
+ExecStart=/run/vitrallis-battery-observe/vitrallis --observe-battery
+Restart=on-failure
+RestartSec=10s
+DynamicUser=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=none
+InaccessiblePaths=-/run/dbus -/run/systemd/private

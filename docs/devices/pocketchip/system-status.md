@@ -26,6 +26,45 @@ and battery charging are interpreted separately. Vitrallis does not mutate PMIC
 configuration. Forced I²C access requires appropriate bus ownership and permissions
 on the image; use the kernel interface when it is bound.
 
+## PocketCHIP battery observation
+
+The optional [system service](../../../integrations/pocketchip/vitrallis-battery-observe.service)
+runs `vitrallis --observe-battery` without starting SDL, a session or a shell.
+It only logs decisions. It cannot issue a shutdown or display a warning. The
+installer does not deploy it. The stock timers and the files used by
+`pocket-home` remain in service. Running the observer temporarily adds a reader.
+
+Every two seconds the observer checks battery presence, reads the AXP20x
+kernel supplies and averages voltage with the previous result in integer mV.
+It never uses the optional I²C backend. It discards invalid samples, reads
+taking at least two seconds and history across gaps of four seconds or more.
+It starts with a fresh reading and requires two consecutive samples before
+making a decision. Its clock and warning latches restart with the observer.
+
+| Stock check | Interval | Decision at smoothed voltage | Rearm |
+| --- | --- | --- | --- |
+| 15% warning | 60 s | Above 3450 and below 3500 mV, known not charging | Above 3550 mV |
+| 5% warning | 30 s | Below 3375 mV, known not charging | Above 3400 mV |
+| Shutdown | 30 s | Below 3300 mV regardless of charging or external power | Every check |
+
+For a supervised comparison on Debian 13.7, first verify the four stock
+timers, their service results, the mount backing `/usr/lib/pocketchip-batt`
+and availability of `pocket-exit-15`, `pocket-exit-5` and `pocket-off`.
+The staged stock image references all three commands but lacks the executables.
+Active timers alone do not establish working protection.
+
+Use only a verified ARM build and matching unit. With an executable `/run`,
+stage the binary at `/run/vitrallis-battery-observe/vitrallis` and the unit at
+`/run/systemd/system/vitrallis-battery-observe.service`. Use fresh root-owned
+paths with no symlinks or group/other write access. Refuse existing files or
+unit overrides. Verify the unit with `systemd-analyze verify`, reload systemd
+and start only the observer. Compare `journalctl -u vitrallis-battery-observe`
+with the stock readings during normal plug and unplug transitions and a shell
+restart. Verify charging separately from external power. Never drain the
+cell to test policy. Stop the observer, verify it is inactive, remove only
+those staged files and the empty staging directory, then reload systemd.
+Confirm stock timers and fresh stock readings throughout.
+
 ## Responsiveness and unavailable data
 
 A worker uses bounded queues, one outstanding control and cached snapshots.

@@ -1,4 +1,5 @@
 //! Linux sysfs/ALSA controls and session-specific application policy.
+pub mod battery;
 #[cfg(target_os = "linux")]
 mod devices;
 mod gpu;
@@ -354,9 +355,14 @@ fn kernel_power(
         }
         candidate
     };
+    let (battery, charging) = kernel_cell(io, name).unwrap_or_default();
+    (battery, charging, power)
+}
+
+fn kernel_cell(io: &impl Hardware, name: &str) -> Option<(Option<Percent>, Option<bool>)> {
     let read = |property| supply_read(io, name, property);
     if read("present").as_deref().map(str::trim) != Some("1") {
-        return (None, None, power);
+        return None;
     }
     let battery = read("capacity")
         .and_then(|value| value.trim().parse().ok())
@@ -372,7 +378,7 @@ fn kernel_power(
             .and_then(|current| (current != 0).then_some(current > 0)),
         _ => None,
     };
-    (battery, charging, power)
+    Some((battery, charging))
 }
 
 fn apply(io: &impl Hardware, control: Control) -> Result<(), String> {
@@ -461,8 +467,11 @@ mod tests {
 
     #[test]
     fn kernel_battery_uses_sysfs_and_never_falls_back_to_i2c() -> Result<(), String> {
+        use battery::sample;
+
         struct Kernel {
             capacity: &'static str,
+            voltage: &'static str,
             present: &'static str,
             status: &'static str,
             unexpected: RefCell<Vec<String>>,
@@ -474,6 +483,7 @@ mod tests {
             fn read(&self, path: &str) -> Result<String, String> {
                 let value = match path {
                     "/sys/class/power_supply/axp20x-battery/capacity" => self.capacity,
+                    "/sys/class/power_supply/axp20x-battery/voltage_now" => self.voltage,
                     "/sys/class/power_supply/axp20x-battery/present" => self.present,
                     "/sys/class/power_supply/axp20x-battery/status" => self.status,
                     "/sys/class/power_supply/axp20x-usb/online" => "1",
@@ -497,6 +507,7 @@ mod tests {
         }
         let mut io = Kernel {
             capacity: "95\n",
+            voltage: "3299999\n",
             present: "1",
             status: "Charging\n",
             unexpected: RefCell::default(),
@@ -509,6 +520,7 @@ mod tests {
         assert_eq!(battery_status(&io).0, None);
         io.capacity = "95";
         io.present = "0";
+        assert!(sample(&io).is_none());
         assert_eq!(battery_status(&io).0, None);
         io.status = "broken";
         assert_eq!(battery_status(&io).1, None);
@@ -516,6 +528,11 @@ mod tests {
         assert_eq!(battery_status(&io).1, None); // No cell.
         io.present = "1";
         assert_eq!(battery_status(&io).1, Some(false));
+        check_policy(sample(&io).ok_or("missing AXP209 reading")?);
+        for voltage in ["", "bad", "0", "3299", "4504501"] {
+            io.voltage = voltage;
+            assert!(sample(&io).is_none());
+        }
         assert!(
             io.unexpected.borrow().is_empty(),
             "battery status must not write or shell out: {:?}",
@@ -523,6 +540,63 @@ mod tests {
         );
         Ok(())
     }
+
+    fn check_policy(initial: battery::Sample) {
+        use battery::{Decision, Policy};
+        use std::time::Duration;
+        assert_eq!(initial.mv, 3299);
+        let mut policy = Policy::default();
+        let check = |state: &mut Policy, second, mv, charging| {
+            let mut reading = initial;
+            reading.mv = mv;
+            reading.charging = charging;
+            state.update(Duration::from_secs(second), Some(reading))
+        };
+        let mut pair = |second: u64, mv, charging| {
+            assert_eq!(
+                check(&mut policy, second.saturating_sub(2), mv, charging),
+                Decision::None
+            );
+            check(&mut policy, second, mv, charging)
+        };
+        for (second, mv, expected) in [
+            (30, 3475, Decision::None),
+            (60, 3450, Decision::None),
+            (120, 3500, Decision::None),
+            (180, 3451, Decision::Warn15),
+            (240, 3550, Decision::None),
+            (300, 3499, Decision::None),
+            (360, 3551, Decision::None),
+            (420, 3499, Decision::Warn15),
+            (450, 3375, Decision::None),
+            (480, 3374, Decision::Warn05),
+            (510, 3400, Decision::None),
+            (540, 3300, Decision::None),
+            (570, 3401, Decision::None),
+        ] {
+            assert_eq!(pair(second, mv, Some(false)), expected, "at {second}s");
+        }
+        assert_eq!(pair(600, 3350, Some(true)), Decision::None);
+        assert_eq!(pair(630, 3350, None), Decision::None);
+        assert_eq!(pair(660, 3300, Some(false)), Decision::Warn05);
+        assert_eq!(pair(690, 3299, Some(true)), Decision::Poweroff);
+        assert_eq!(check(&mut policy, 720, 3299, Some(false)), Decision::None);
+        assert_eq!(check(&mut policy, 748, 3400, Some(false)), Decision::None);
+        assert_eq!(check(&mut policy, 750, 3200, Some(false)), Decision::None);
+        assert_eq!(
+            policy.update(Duration::from_secs(778), None),
+            Decision::None
+        );
+        assert_eq!(check(&mut policy, 780, 3299, Some(false)), Decision::None);
+        assert_eq!(check(&mut policy, 808, 3600, Some(true)), Decision::None);
+        assert_eq!(check(&mut policy, 810, 3600, Some(true)), Decision::None);
+        assert_eq!(check(&mut policy, 838, 3299, Some(false)), Decision::None);
+        assert_eq!(
+            check(&mut policy, 840, 3299, Some(false)),
+            Decision::Warn05AndPoweroff
+        );
+    }
+
     struct Fake {
         current: &'static str,
         max: &'static str,
