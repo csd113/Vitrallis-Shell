@@ -135,9 +135,9 @@ Generic rendering has no Mali/board-name selection, Pi-generation branch,
 Broadcom API, DispmanX or Raspberry Pi OS requirement. The intended Pi path is
 SDL2 with the distro's Mesa vc4 or V3D stack. Distro package names and permissions
 must be checked on the future target. No Raspberry Pi was contacted, emulated as
-a GPU, or physically tested in this phase. No Wayland implementation is added;
-selection uses the supplied SDL video subsystem and does not force X11, so this
-work does not prevent a future SDL Wayland backend.
+a GPU, or physically tested in this phase. Renderer selection uses the supplied
+SDL video subsystem. The [PocketCHIP Wayland prototype](devices/pocketchip.md#experimental-wayland-session)
+selects Wayland only for its own clients.
 
 Software/dummy CI, Linux Mesa software testing, macOS accelerated checks, ARM
 compilation and mocks are separate from physical GPU acceptance. None upgrades

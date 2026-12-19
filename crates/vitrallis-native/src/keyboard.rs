@@ -14,7 +14,9 @@ impl Keyboard {
     /// Detect the device once. Resolution and session flags do not identify a keyboard.
     #[must_use]
     pub fn new(video: &sdl2::VideoSubsystem) -> Self {
-        let compatible = if cfg!(target_os = "linux") && video.current_video_driver() == "x11" {
+        let compatible = if cfg!(target_os = "linux")
+            && matches!(video.current_video_driver(), "x11" | "wayland")
+        {
             std::fs::read("/proc/device-tree/compatible").unwrap_or_default()
         } else {
             Vec::new()
@@ -32,7 +34,7 @@ impl Keyboard {
     }
 
     /// Translate key events in place, preserving timestamps, scancodes and repeats.
-    /// Text stays supplied by the active X11 keymap, including Fn punctuation.
+    /// Text stays supplied by the active XKB keymap, including Fn punctuation.
     #[allow(
         clippy::rest_pattern_accessible_field,
         clippy::wildcard_enum_match_arm,

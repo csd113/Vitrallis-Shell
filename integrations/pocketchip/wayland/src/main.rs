@@ -1,0 +1,168 @@
+//! One PocketCHIP panel and one foreground SDL client. Based on Smithay's
+//! Anvil udev backend and minimal example (see LICENSE-Smithay).
+mod display;
+mod input;
+mod protocol;
+
+use std::{
+    env, fs, io,
+    os::{fd::AsFd, unix::fs::MetadataExt},
+    path::PathBuf,
+    process::Command,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use smithay::{
+    input::{SeatState, keyboard::XkbConfig},
+    output::{Mode, Output, PhysicalProperties, Subpixel},
+    reexports::{
+        calloop::{EventLoop, Interest, Mode as PollMode, PostAction, generic::Generic},
+        rustix::process::getuid,
+        wayland_server::Display,
+    },
+    wayland::{
+        compositor::CompositorState, dmabuf::DmabufState, selection::data_device::DataDeviceState,
+        shell::xdg::XdgShellState, shm::ShmState, socket::ListeningSocketSource,
+        xdg_activation::XdgActivationState,
+    },
+};
+
+use protocol::{ClientState, Session};
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+const SIZE: (i32, i32) = (480, 272);
+
+fn main() -> Result<()> {
+    let native = match env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [mode] if mode == "--drm" => true,
+        [mode] if mode == "--headless" => false,
+        _ => return Err("usage: vitrallis-wayland --headless | --drm".into()),
+    };
+    let runtime = PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or("missing XDG_RUNTIME_DIR")?);
+    let meta = fs::symlink_metadata(&runtime)?;
+    if !runtime.is_absolute()
+        || !meta.is_dir()
+        || meta.uid() != getuid().as_raw()
+        || meta.mode() & 0o077 != 0
+        || getuid().is_root()
+    {
+        return Err("use a private runtime directory as an unprivileged user".into());
+    }
+    let mut events = EventLoop::<Session>::try_new()?;
+    let handle = events.handle();
+    let mut server = Display::<Session>::new()?;
+    let dh = server.handle();
+    let listener = ListeningSocketSource::new_auto()?;
+    let socket = listener.socket_name().to_owned();
+    let mut clients = dh.clone();
+    handle.insert_source(listener, move |stream, _, state| {
+        let Ok(peer) = smithay::reexports::rustix::net::sockopt::socket_peercred(&stream) else {
+            return;
+        };
+        let client = ClientState {
+            shell: u32::try_from(peer.pid.as_raw_pid()) == Ok(state.shell_pid),
+            ..Default::default()
+        };
+        if let Err(error) = clients.insert_client(stream, Arc::new(client)) {
+            eprintln!("Wayland client rejected: {error}");
+        }
+    })?;
+    // Dispatch after all ready sources, before drawing and flushing.
+    let poll = server.as_fd().try_clone_to_owned()?;
+    handle.insert_source(
+        Generic::new(poll, Interest::READ, PollMode::Level),
+        |_, _, _| Ok(PostAction::Continue),
+    )?;
+
+    let mut seats = SeatState::new();
+    let mut seat = seats.new_wl_seat(&dh, "seat0");
+    let keyboard = seat.add_keyboard(
+        XkbConfig {
+            layout: "pocketchip",
+            ..Default::default()
+        },
+        400,
+        25,
+    )?;
+    let touch = seat.add_touch();
+    let mut dma = DmabufState::new();
+    let screen = display::Screen::new(native, &handle, &dh, &mut dma)?;
+    let output = Output::new(
+        "PocketCHIP".into(),
+        PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: Subpixel::Unknown,
+            make: "Next Thing Co.".into(),
+            model: "PocketCHIP".into(),
+        },
+    );
+    let mode = Mode {
+        size: SIZE.into(),
+        refresh: screen.refresh,
+    };
+    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    output.set_preferred(mode);
+    output.create_global::<Session>(&dh);
+
+    let mut launch = Command::new(env::current_exe()?.with_file_name("vitrallis"));
+    if native {
+        launch.arg("--linux-handheld");
+    } else {
+        launch.args(["--size", "480x272"]);
+    }
+    let mut shell = launch
+        .args(["--renderer", "hardware"])
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_SOCKET")
+        .env("WAYLAND_DISPLAY", &socket)
+        .env("SDL_VIDEODRIVER", "wayland")
+        .env("SDL_VIDEO_WAYLAND_ALLOW_LIBDECOR", "0")
+        .env("SDL_RENDER_DRIVER", "opengles2")
+        .env("VITRALLIS_SESSION", "wayland")
+        .spawn()?;
+    eprintln!("WAYLAND_DISPLAY={} shell={}", socket.display(), shell.id());
+    let mut state = Session {
+        compositor: CompositorState::new::<Session>(&dh),
+        xdg: XdgShellState::new::<Session>(&dh),
+        activation: XdgActivationState::new::<Session>(&dh),
+        shm: ShmState::new::<Session>(&dh, vec![]),
+        data: DataDeviceState::new::<Session>(&dh),
+        dma,
+        seats,
+        keyboard,
+        touch,
+        screen,
+        output,
+        shell_pid: shell.id(),
+        mapped: Vec::new(),
+        home: None,
+        active: None,
+        dirty: false,
+        failure: None,
+    };
+    let start = Instant::now();
+    let result = (|| -> Result<()> {
+        loop {
+            events.dispatch(Duration::from_secs(1), &mut state)?;
+            if let Some(error) = state.failure.take() {
+                return Err(error.into());
+            }
+            server.dispatch_clients(&mut state)?;
+            state.present(start.elapsed())?;
+            server.flush_clients()?;
+            if let Some(status) = shell.try_wait()? {
+                return if status.success() {
+                    Ok(())
+                } else {
+                    Err(io::Error::other(format!("shell exited with {status}")).into())
+                };
+            }
+        }
+    })();
+    if shell.try_wait()?.is_none() {
+        shell.kill()?;
+        shell.wait()?;
+    }
+    result
+}

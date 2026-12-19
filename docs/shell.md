@@ -75,10 +75,9 @@ class devices; and VideoCore VI/VII with Mesa V3D on Pi 4/5. These are architect
 compatibility targets, **not newly validated device combinations**. GPU support
 does not establish OS, CPU ABI, installer or system-control support: existing
 Linux bundles target ARMv7/x86-64, so the ARMv6 Pi 0/1/Zero require separate build
-and platform validation. No Vulkan, GLES3-only features, custom EGL/GLES, or
-Wayland integration is introduced. A future SDL Wayland video backend can use
-the same renderer; the current installed session still selects X11 independently.
-Native Terminal/Notepad/Files retain their separate existing software UI renderer.
+and platform validation. The installed PocketCHIP session uses X11. The
+[opt-in Wayland prototype](devices/pocketchip.md#experimental-wayland-session)
+uses the same SDL renderer for the shell, Terminal, Notepad and Files.
 
 Inspect stderr (or the captured shell session log) for the single
 `event=renderer_initialized` line. It records requested/actual mode, SDL renderer

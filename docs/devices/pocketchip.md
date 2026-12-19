@@ -397,15 +397,58 @@ also uses systemd's `ExecStopPost` helper. Exit returns to Awesome without
 starting PocketHome; the original Home binding launches Vitrallis again.
 SSH and serial login remain available independently.
 
+## Experimental Wayland session
+
+[Issue #12](https://github.com/csd113/Vitrallis-Shell/issues/12) has a separate
+[Smithay compositor](../../integrations/pocketchip/wayland/Cargo.toml) based on
+[Anvil](https://github.com/Smithay/smithay/tree/master/anvil). The installer,
+release workspace and normal Xorg startup are unchanged. This prototype targets
+the Debian 13 PocketCHIP with the panel on `card0`, Lima on `renderD128` and
+the distribution's `pocketchip` XKB layout and resistive touch calibration.
+
+Build from the repository root with the ARM hard-float linker and target
+pkg-config paths configured. Alongside the shell dependencies, supply ARM
+development libraries for GBM, DRM, libseat, libudev, libinput and xkbcommon.
+Use the same private Cargo output directories for both commands.
+
+```sh
+cargo build --locked --workspace --target armv7-unknown-linux-gnueabihf
+cargo build --locked --manifest-path integrations/pocketchip/wayland/Cargo.toml --target armv7-unknown-linux-gnueabihf
+```
+
+Keep `vitrallis-wayland`, `vitrallis` and the three `vitrallis-*` apps together
+in a private temporary directory on the device. Run as the normal user with a
+fresh temporary HOME, TMPDIR and mode-0700 XDG_RUNTIME_DIR. If libseat is
+absent, supply the matching Debian armhf `libseat.so.1` via a process-local
+`LD_LIBRARY_PATH`. Both modes start the sibling shell using SDL Wayland and
+request hardware rendering. Close the shell to end the session.
+
+- `./vitrallis-wayland --headless` renders offscreen without acquiring a seat.
+  Use the logged WAYLAND_DISPLAY and the same runtime directory for additional
+  clients with `SDL_VIDEODRIVER=wayland VITRALLIS_SESSION=wayland`. Check
+  `./vitrallis --renderer hardware --graphics-test` and each app's
+  `--renderer hardware --smoke-test`. Offscreen results cannot establish panel
+  orientation, physical input or frame pacing.
+- Reserve `./vitrallis-wayland --drm` for an exclusive, active local VT with
+  libseat access and no other display owner. Verify logind ignores the power
+  key or use `systemd-inhibit --what=handle-power-key` around the command.
+  The session exits on seat loss. X11 utilities and XWayland are out of scope.
+
+For physical acceptance, check 480×272 scanout, color, orientation, touch at
+all four corners, Fn symbols and function keys. Launch each app from the shell,
+press Home to return, resume it and close it. Compare whole-session PSS, idle
+CPU and frame intervals against Xorg with equivalent builds, the same idle
+interval and the same app sequence. Time first accepted input separately.
+
 ## Built-in Fn keyboard
 
 Hold **Fn** with **1–0** for **F1–F10**, **minus** for **F11**, and
 **equals** for **F12**. **Fn+2** opens Add shortcut on the home screen;
-**Shift+Fn+0** selects Terminal's menu. Fn punctuation uses the installed X11
+**Shift+Fn+0** selects Terminal's menu. Fn punctuation uses the installed XKB
 keyboard layout.
 
 Vitrallis translates SDL2's base-key/Right-Alt events on devices identifying as
-`nextthing,pocketchip` under X11. Terminal consumes that Fn modifier instead of
+`nextthing,pocketchip` under X11 or Wayland. Terminal consumes that Fn modifier instead of
 prefixing symbols with an Alt/Meta Escape byte. Other hardware keeps its normal
 keyboard behavior. No system keymap is rewritten.
 

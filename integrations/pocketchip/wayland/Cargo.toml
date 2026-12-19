@@ -1,0 +1,18 @@
+[package]
+name = "vitrallis-wayland"
+edition = "2024"
+description = "Experimental single-output PocketCHIP session for Vitrallis"
+license = "MIT"
+repository = "https://github.com/csd113/Vitrallis-Shell"
+keywords = ["wayland", "embedded"]
+categories = ["gui"]
+publish = false
+
+# Keep Linux compositor dependencies out of the shell and release workspace.
+[workspace]
+
+[dependencies]
+smithay = { version = "0.7.1", default-features = false, features = [
+    "backend_gbm", "backend_libinput", "backend_udev", "backend_session_libseat",
+    "renderer_gl", "wayland_frontend",
+] }
