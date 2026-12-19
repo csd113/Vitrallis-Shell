@@ -176,11 +176,17 @@ fn panel(
             &[Fourcc::Xrgb8888, Fourcc::Argb8888],
             formats,
         )?;
+        let mut first_flip = true;
         events.insert_source(notifier, move |event, _, state| match event {
             DrmEvent::VBlank(which) if which == crtc => {
                 if let Target::Panel { buffers, .. } = &mut state.screen.target {
-                    if let Err(error) = buffers.frame_submitted() {
-                        state.failure = Some(error.to_string());
+                    match buffers.frame_submitted() {
+                        Ok(Some(())) if first_flip => {
+                            first_flip = false;
+                            eprintln!("event=first_page_flip crtc={crtc:?} mode={mode:?}");
+                        }
+                        Ok(_) => {}
+                        Err(error) => state.failure = Some(error.to_string()),
                     }
                     state.screen.pending = false;
                 }

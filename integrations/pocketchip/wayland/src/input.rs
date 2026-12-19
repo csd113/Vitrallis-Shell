@@ -52,9 +52,10 @@ impl Session {
                 }
             }
             InputEvent::Keyboard { event } => {
-                // libinput supplies evdev + 8. Consume both sides of KEY_POWER
-                // (the physical Home button) and KEY_HOME, including releases.
-                if matches!(event.key_code().raw().checked_sub(8), Some(116 | 102)) {
+                // Smithay adds the XKB offset to evdev codes. Only KEY_POWER
+                // is the PocketCHIP launcher button. Forward KEY_HOME to apps.
+                const KEY_POWER: u32 = 116;
+                if event.key_code().raw().checked_sub(8) == Some(KEY_POWER) {
                     if event.state() == KeyState::Pressed && self.home.is_some() {
                         self.focus(self.home.clone());
                     }
