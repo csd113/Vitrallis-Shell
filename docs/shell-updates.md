@@ -31,7 +31,15 @@ show a diagnostic and retain the relaunch button for retry. Close running apps a
 wait for App Center/system operations to finish before relaunching; the action
 does not kill apps or interrupt an installation.
 
-The updater replaces the shell, its three bundled native applications and shared Arti executable as one
+On PocketCHIP 1.0.6 the five-program update starts the X11 upgrade
+assistant. It reopens Software Updates with **Set up Wayland**. Cancel
+leaves the assistant in place. The separate, confirmed migration verifies
+the native bundle and helpers against a build-time pin. It runs in its own
+user service with a dedicated terminal for sudo. Setup checks the installed
+X11 generation, retires the managed desktop hooks and changes system login.
+See the [release procedure](releases.md) and [recovery guide](devices/pocketchip.md).
+
+The ordinary updater replaces the shell, its three bundled native applications and shared Arti executable as one
 complete build generation. It does not change App Center packages, user documents,
 catalogs, preferences, session scripts or system packages.
 
@@ -155,7 +163,8 @@ vitrallis-<target-triple>-glibc2.36-v2.vtrbundle.sha256
 ```
 
 ARMv7 uses `vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-wayland-v2.vtrbundle`
-and its matching checksum. The running compositor changes on the next login.
+and its matching checksum. The ARM filename without `-wayland` is reserved
+for the five-record X11 assistant. The running compositor changes on the next login.
 
 The sidecar is exactly one SHA-256 line naming that bundle. GitHub's asset
 `sha256:` digest is accepted as well; if both are available they must agree.

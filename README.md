@@ -100,17 +100,21 @@ It does not install an unpublished development branch.
 
 ### Install PocketCHIP Wayland 1.1.0
 
-**Upgrade from 1.0.6 in place.** Software Updates on 1.0.6 may report
-“No shell build is available for this platform”. Moving from X11 to Wayland
-requires a one-time change to the login and system services.
+**Upgrade from 1.0.6 in Settings** once [v1.1.0 is published](https://github.com/csd113/Vitrallis-Shell/releases).
+Keep the device powered, save work and close your apps. Your settings, files
+and App Center data stay in place. X11-only apps need a Wayland port.
 
-1. Save your work, close apps and choose **Exit Vitrallis**. Leave 1.0.6 installed.
-2. Once [v1.1.0 is published](https://github.com/csd113/Vitrallis-Shell/releases),
-   sign in over SSH as the same desktop user and run the pinned command below.
-   Approve the requested system setup when prompted.
-3. Reboot only after setup succeeds. Settings, documents and App Center data
-   stay in place. X11-only apps need a Wayland port. If setup stops, see
+1. Open **Settings → Software Updates**. Check for updates, install the update
+   and choose **Relaunch Shell**. This starts the 1.1.0 X11 upgrade assistant.
+2. Choose **Set up Wayland → Start setup**. Cancel to keep using X11 and
+   return to Software Updates later. Terminal shows progress and may ask
+   for your device password. You don't need to type a command.
+3. Choose **Restart** after setup succeeds. If setup stops, see
    [upgrade recovery](docs/devices/pocketchip.md#upgrading-from-106).
+
+**Fresh installation or recovery** uses the pinned command below. For recovery,
+exit Vitrallis first and connect over SSH as the desktop user. Keep the
+existing installation in place.
 
 ```sh
 (set -eu; PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH; umask 077; setup=$(mktemp -d /tmp/vitrallis-entry.XXXXXXXX); trap 'rm -rf "$setup"' 0; trap 'exit 130' 1 2 15; curl -q -fSL --proto '=https' --proto-redir '=https' --max-redirs 5 --connect-timeout 10 --max-time 30 --max-filesize 262144 https://github.com/csd113/Vitrallis-Shell/releases/download/v1.1.0/bootstrap.sh -o "$setup/bootstrap.sh"; sh "$setup/bootstrap.sh")

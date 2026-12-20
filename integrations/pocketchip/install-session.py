@@ -10,6 +10,7 @@ import platform
 import pwd
 import re
 import resource
+import signal
 import subprocess
 from pathlib import Path
 import stat
@@ -234,7 +235,7 @@ def load_inputs(source, home):
     return helpers
 
 
-def install(bundle, source, home, expected_version=None):
+def install(bundle, source, home, expected_version=None, *, platform_payload=None):
     preflight()
     inputs = load_inputs(source, home)
     target = home / '.local/share/vitrallis'
@@ -264,7 +265,79 @@ def install(bundle, source, home, expected_version=None):
             generation.mkdir(mode=0o755)
             digest = extract_bundle(bundle, generation)
             verify_versions(generation, expected_version)
-            install_locked(generation, digest, home, inputs, source)
+            install_locked(generation, digest, home, inputs, source, platform_payload)
+
+
+# The admin process never opens a path in the user's home or download
+# directory. Only the in-memory platform helper authenticated by the bridge
+# crosses this boundary. Its battery pair is pinned by the packager.
+PROVISION = """
+import hashlib, os, pathlib, pwd, subprocess, sys, tempfile
+data = sys.stdin.buffer.read(262145)
+if len(data) > 262144 or hashlib.sha256(data).hexdigest() != sys.argv[1]:
+    sys.exit('Platform helper verification failed')
+user = pwd.getpwuid(int(os.environ['SUDO_UID'])).pw_name
+with tempfile.TemporaryDirectory(dir='/run') as private:
+    helper = pathlib.Path(private) / 'platform-setup.py'
+    helper.write_bytes(data)
+    subprocess.run(['/usr/bin/python3', '-I', str(helper), '--install-user', user], check=True)
+"""
+
+
+def provision_verified(payload):
+    print('Setting up system services. Keep power connected.')
+    subprocess.run(['/usr/bin/sudo', '-n', '--', '/usr/bin/python3', '-I', '-c',
+                    PROVISION, hashlib.sha256(payload).hexdigest()], input=payload, check=True)
+
+
+def handoff(bundle, source, version, prepare, payload):
+    home = Path.home()
+    target = home / '.local/share/vitrallis'
+    current = pointer(target / 'current')
+    if not BRIDGE_GENERATION or current != BRIDGE_GENERATION:
+        raise ValueError('Start setup from the X11 upgrade assistant')
+    receipt = json.loads(read_file(target / 'installed.json'))
+    desktop_transition(home, receipt, {}, current, {}, {}, running=True)
+    for name in HELPERS + ('launch',):
+        if hashlib.sha256(read_file(target / name)).hexdigest() != receipt[name]:
+            raise ValueError('Edited desktop helper: ' + name)
+    for marker in (target / '.installation-pending', target / '.vitrallis-update/removal'):
+        if marker.exists() or marker.is_symlink():
+            raise ValueError('Finish pending installation recovery first')
+    tor_defaults(home, {})
+    username = pwd.getpwuid(os.getuid()).pw_name
+    subprocess.run([sys.executable, '-I', str(source / 'platform-setup.py'),
+                    '--check-user', username], check=True, timeout=90)
+    print('Approve desktop setup with your device password. Ctrl+C cancels.')
+    stopped = False
+    try:
+        # Invalidate before validation. Combining -k with -v can suppress
+        # timestamp creation, leaving the subsequent noninteractive calls unusable.
+        subprocess.run(['/usr/bin/sudo', '-k'], timeout=5, check=True)
+        try:
+            subprocess.run(['/usr/bin/sudo', '-v'], timeout=90, check=True)
+        except subprocess.SubprocessError as error:
+            raise ValueError('Administrator approval failed. X11 is still active.') from error
+        if subprocess.run(['/bin/sh', '-c', prepare], check=False).returncode:
+            raise ValueError('Debian setup failed. Check the message above before retrying.')
+        preflight()
+        subprocess.run(['/usr/bin/sudo', '-n', '-v'], timeout=5, check=True)
+        print('Closing the X11 desktop. Keep power connected.')
+        for sig in (signal.SIGINT, signal.SIGHUP):
+            signal.signal(sig, signal.SIG_IGN)
+        stopped = True
+        subprocess.run([sys.executable, '-I', str(target / 'vitrallis-session.py'), 'stop'],
+                       check=True, timeout=30)
+        require_stopped_session(x11=True)
+        print('Installing Wayland and checking the new login...')
+        install(bundle, source, home, version, platform_payload=payload)
+    except BaseException:
+        if stopped and pointer(target / 'current') == current:
+            print('Setup failed. Returning to the X11 desktop.')
+            subprocess.run([str(target / 'launch')], check=False, timeout=20)
+        raise
+    finally:
+        subprocess.run(['/usr/bin/sudo', '-k'], check=False, timeout=5)
 
 
 def setup_platform(source):
@@ -322,6 +395,9 @@ def tor_defaults(home, writes):
     return directories
 
 
+# Filled only after packaging the five-record build. Never trust a receipt,
+# version string or directory name to identify the handoff executable.
+BRIDGE_GENERATION = None
 X11_GENERATION = 'generations/845153458f324f67dd54616d5296ff8f2593d1c5bf87e9af0457c32316ef00be'
 X11_SHELL = 'eb72bbd5ad9a0ab318a0b032db87f6c63b06d9f913f847e986b8f245810b3d97'
 X11_STARTUP = re.compile(
@@ -331,20 +407,43 @@ X11_STARTUP = re.compile(
     rb'\n-- END Vitrallis startup)[ \t]*\r?$')
 
 
-def desktop_transition(home, receipt, recovery, old_pointer, writes, previous):
+def verify_bridge(target, current):
+    if (not BRIDGE_GENERATION or current != BRIDGE_GENERATION
+            or pointer(target / 'previous') != X11_GENERATION
+            or file_digest(target / X11_GENERATION / 'vitrallis').hex() != X11_SHELL):
+        raise ValueError('Expected the official X11 upgrade from 1.0.6')
+    generation = target / current
+    if {p.name for p in generation.iterdir()} != set(BINARIES[:-1]):
+        raise ValueError('Unexpected X11 upgrade inventory')
+    whole = hashlib.sha256(MAGIC)
+    for name in BINARIES[:-1]:
+        path = generation / name
+        digest = file_digest(path)
+        whole.update(struct.pack('<Q', path.stat().st_size) + digest)
+        with path.open('rb') as stream:
+            for chunk in iter(lambda: stream.read(65536), b''):
+                whole.update(chunk)
+    if 'generations/' + whole.hexdigest() != BRIDGE_GENERATION:
+        raise ValueError('Modified X11 upgrade')
+
+
+def desktop_transition(home, receipt, recovery, old_pointer, writes, previous, *, running=False):
     """Retire only the two managed desktop hooks from the published 1.0.6 build."""
     target = home / '.local/share/vitrallis'
     restored = recovery.get('restored_startup')
-    if (old_pointer != X11_GENERATION or set(receipt) != set(HELPERS) | {'schema', 'launch', 'desktop_sha256'}
+    if old_pointer != X11_GENERATION:
+        verify_bridge(target, old_pointer)
+    if (set(receipt) != set(HELPERS) | {'schema', 'launch', 'desktop_sha256'}
             or receipt['schema'] != 1 or (recovery and not restored)):
         raise ValueError('Unrecognized desktop installation. Use its original uninstaller first')
-    require_stopped_session(x11=True)
+    if not running:
+        require_stopped_session(x11=True)
     for name in HELPERS + ('launch',):
         if not re.fullmatch('[0-9a-f]{64}', receipt[name]) or not (target / name).is_file():
             raise ValueError('Invalid 1.0.6 helper: ' + name)
     # An in-app upgrade may have retained helpers from an earlier installer.
     # Check those against the receipt and identify the release by its active shell.
-    if file_digest(target / old_pointer / 'vitrallis').hex() != X11_SHELL:
+    if old_pointer == X11_GENERATION and file_digest(target / old_pointer / 'vitrallis').hex() != X11_SHELL:
         raise ValueError('Modified 1.0.6 shell')
     desktop = home / '.local/share/applications/vitrallis.desktop'
     safe(desktop)
@@ -370,7 +469,7 @@ def desktop_transition(home, receipt, recovery, old_pointer, writes, previous):
     return hashlib.sha256(content).hexdigest()
 
 
-def install_locked(generation, digest, home, inputs, source):
+def install_locked(generation, digest, home, inputs, source, platform_payload=None):
     target = home / '.local/share/vitrallis'
     helpers = inputs
     generations = target / 'generations'
@@ -418,7 +517,9 @@ def install_locked(generation, digest, home, inputs, source):
     transition = {}
     if receipt_bytes is not None:
         previous[receipt_path] = (receipt_bytes, stat.S_IMODE(receipt_path.stat().st_mode))
-    if old_pointer == X11_GENERATION and not x11:
+    if platform_payload is not None and (not x11 or old_pointer != BRIDGE_GENERATION):
+        raise ValueError('X11 installation changed during upgrade')
+    if old_pointer and old_pointer in (X11_GENERATION, BRIDGE_GENERATION) and not x11:
         if not receipt or not recovery.get('restored_startup'):
             raise ValueError('Missing 1.0.6 installation or migration receipt')
         transition['restored_startup'] = recovery['restored_startup']
@@ -440,7 +541,10 @@ def install_locked(generation, digest, home, inputs, source):
             expected = [receipt.get(path.name)] + pending.get(path.name, [])
             if hashlib.sha256(previous[path][0]).hexdigest() not in expected:
                 raise ValueError('Unmanaged or edited installed file: ' + str(path))
-    setup_platform(source)
+    if platform_payload is None:
+        setup_platform(source)
+    else:
+        provision_verified(platform_payload)
     backup = home / '.local/share/vitrallis-backups' / str(time.time_ns())
     safe(backup / 'paths.json')
     make_directories(backup.parent)
@@ -488,7 +592,10 @@ def install_locked(generation, digest, home, inputs, source):
         elif old_pointer is not None and old_pointer != new_pointer:
             atomic_pointer(target / 'previous', old_pointer)
         atomic_pointer(current_link, new_pointer)
-        configure_session(True)
+        if platform_payload is None:
+            configure_session(True)
+        else:
+            configure_session(True, interactive=False)
     except BaseException:
         if pointer(current_link) == new_pointer and new_pointer != old_pointer:
             if old_pointer is None:
@@ -522,6 +629,9 @@ def install_locked(generation, digest, home, inputs, source):
             marker.unlink()
         raise
     marker.unlink()
+    if platform_payload is not None:
+        print('Wayland is ready for the next login.')
+        return
     print('Installed:', target)
     print('Backups:', backup)
     print('Launch:', launch)

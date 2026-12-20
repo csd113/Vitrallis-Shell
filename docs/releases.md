@@ -2,16 +2,26 @@
 
 ## 1.1.0 — PocketCHIP Wayland upgrade (unreleased)
 
-**Coming from 1.0.6?** Keep it installed. Save your work, close apps and choose
-**Exit Vitrallis**. Once v1.1.0 is published, run the
-[pinned installer](../README.md#install-pocketchip-wayland-110) over SSH as the
-same user and reboot after success. This changes login, backlight access and
-battery protection while preserving personal data. X11-only apps require a port.
+**Coming from 1.0.6?** Save work and close apps. Use
+[Settings → Software Updates](../README.md#install-pocketchip-wayland-110).
+Install, relaunch, then select **Set up Wayland**. Administrator approval
+covers missing Debian packages, platform services and next login. Restart
+after success. Files and app data remain in place. X11-only apps need a port.
 
-The 1.0.6 updater selects the newest stable release before checking its bundle.
-It cannot show migration notes or find an intermediate build once 1.1.0 is
-listed. Publish the complete v1.1.0 installer with these instructions. No
-intermediate version is needed.
+**Release order.** Build and package the six-program ARM Wayland bundle
+and matching helpers first. Build the X11 assistant with their combined
+SHA-256 pin and the same Cargo version. Package the five-program ARM
+bundle under the exact historical filename, then seal its generation
+digest into the installer. Only this digest field is normalized when
+computing the pin. Verify both bundles, helper sidecars and the complete
+Settings flow in isolation before publishing the single reviewed draft.
+
+The shipped 1.0.6 updater picks the newest stable tag first, then probes
+all four Vitrallis versions. A separate 1.0.7 release would disappear from
+that path. Keep building a matching assistant on **every** newest stable
+release during the migration window. Never rename a previous binary. Verify
+the GitHub SHA-256 digest is present for the assistant. Keep earlier
+assets available for users who deferred setup after relaunch.
 
 For future releases, keep the same bundle name only when the installed
 session, system services and helpers remain compatible. If they must change,

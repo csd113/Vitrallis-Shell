@@ -58,10 +58,17 @@ jobs:
           for app in vitrallis-terminal vitrallis-notepad vitrallis-files; do
             SDL_VIDEODRIVER=dummy qemu-arm "target/armv7-unknown-linux-gnueabihf/release/$app" --size 480x272 --smoke-test
           done
-          python3 scripts/package-shell-release.py \
-            --bin-dir target/armv7-unknown-linux-gnueabihf/release \
-            --target armv7-unknown-linux-gnueabihf --runner /usr/bin/qemu-arm \
-            --output target/arm-shell-release --tag "$RELEASE_TAG"
+          package_arm() {
+            python3 scripts/package-shell-release.py \
+              --bin-dir target/armv7-unknown-linux-gnueabihf/release \
+              --target armv7-unknown-linux-gnueabihf --runner /usr/bin/qemu-arm \
+              --tag "$RELEASE_TAG" "$@"
+          }
+          package_arm --output target/wayland
+          pin=$(package_arm --output target/wayland --print-pin)
+          VITRALLIS_HANDOFF_PIN="$pin" cargo build --locked --release -p vitrallis-shell \
+            --target armv7-unknown-linux-gnueabihf
+          package_arm --wayland target/wayland --output target/arm-shell-release
       - name: Verify release notices and PocketCHIP installer
         run: |
           # Notices are staged with the canonical x86_64 payload and are
@@ -91,7 +98,7 @@ jobs:
             case "$RELEASE_TAG" in *-*) prerelease_flag=--prerelease ;; esac
             gh release create "$RELEASE_TAG" $prerelease_flag target/shell-release/* target/arm-shell-release/* \
               --verify-tag --draft --title "$RELEASE_TAG" \
-              --notes "PocketCHIP users on 1.0.6 should keep it installed, save work and choose **Exit Vitrallis**. Use the [one-time v1.1.0 installer](https://github.com/csd113/Vitrallis-Shell/blob/v1.1.0/README.md#install-pocketchip-wayland-110) over SSH as the same user and reboot after success. The 1.0.6 update screen cannot switch to Wayland.
+              --notes "PocketCHIP 1.0.6 users, save work and close apps. In **Settings → Software Updates**, install the X11 upgrade assistant and select **Relaunch Shell**. Choose **Set up Wayland** and approve setup on the device. Restart after success. X11-only apps need a port. The five-program ARM asset is the X11 assistant. The Wayland bundle is for native sessions.
 
           Vitrallis Shell, Terminal, Notepad, Files and shared Arti bundles with SHA-256 checksums for Linux x86-64 and ARMv7, including the PocketCHIP Wayland compositor on ARMv7 and matching session installation/removal helpers and the project LICENSE and third-party notices. Requires glibc 2.36+, SDL2 2.26.5+, libasound.so.2 and libdbus-1.so.3. Review and test artifacts before publishing."
           fi

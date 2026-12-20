@@ -40,6 +40,9 @@ pub fn run() -> Result<(), String> {
     if args.first().is_some_and(|s| s == "--demo-child") {
         return demo_child(&args);
     }
+    if args == ["--handoff-pin"] || args == ["--finish-wayland"] {
+        return updater::handoff::run(args == ["--handoff-pin"]);
+    }
     if args == ["--observe-battery"] {
         return platform::linux_handheld::battery::observe();
     }

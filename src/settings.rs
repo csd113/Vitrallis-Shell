@@ -210,6 +210,12 @@ impl Settings {
     pub const fn pointer_visual(&self) -> (usize, Option<Percent>) {
         (self.selected, self.preview)
     }
+    pub fn show_handoff(&mut self) {
+        if crate::updater::handoff::enabled() {
+            self.show();
+            self.page(Page::Updates);
+        }
+    }
     pub fn show(&mut self) {
         self.cancel();
         self.open = true;
@@ -617,6 +623,7 @@ impl Settings {
     fn update_summary(&self) -> String {
         use crate::updater::State;
         match &self.updater.state {
+            State::Idle if crate::updater::handoff::enabled() => "Finish Wayland setup".into(),
             State::Idle => format!("Version {}", crate::updater::settings_display_version()),
             State::Checking => "Checking for updates...".into(),
             State::Current => "Up to date".into(),

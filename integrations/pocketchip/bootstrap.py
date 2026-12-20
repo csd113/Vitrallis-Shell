@@ -187,6 +187,44 @@ def download_release(release, directory):
     return directory / BUNDLE
 
 
+def handoff_pin(directory, generation=None, platform_payload=None):
+    """Commit to the whole payload except the bridge's own circular digest."""
+    pin = hashlib.sha256()
+    for name in (BUNDLE,) + HELPERS:
+        with (directory / name).open('rb') as stream:
+            if name == 'platform-setup.py' and platform_payload is not None:
+                pin.update(hashlib.sha256(platform_payload).digest())
+            elif name == 'install-session.py' and generation is not None:
+                marker = ('BRIDGE_GENERATION = ' + repr(generation) + '\n').encode()
+                data = stream.read()
+                if data.count(marker) != 1:
+                    raise ValueError('Installer does not recognize this X11 upgrade')
+                pin.update(hashlib.sha256(data.replace(marker, b'BRIDGE_GENERATION = None\n')).digest())
+            else:
+                pin.update(hashlib.file_digest(stream, 'sha256').digest())
+    return pin.hexdigest()
+
+
+def finish_upgrade(directory, release, pin, prepare):
+    import importlib.util
+    name = BUNDLE.replace('-wayland-v2', '-v2')
+    assets = [a for a in release['assets'] if a.get('name') == name]
+    if (len(assets) != 1 or assets[0].get('state') != 'uploaded'
+            or assets[0].get('browser_download_url') != DOWNLOAD + release['tag_name'] + '/' + name
+            or not re.fullmatch(r'sha256:[0-9a-f]{64}', assets[0].get('digest') or '')):
+        raise ValueError('Missing verified X11 upgrade for this release')
+    generation = 'generations/' + assets[0]['digest'][7:]
+    payload = (directory / 'platform-setup.py').read_bytes()
+    if handoff_pin(directory, generation, payload) != pin:
+        raise ValueError('Wayland download differs from this X11 upgrade. Nothing was installed.')
+    print('Download verified. Checking your desktop...')
+    spec = importlib.util.spec_from_file_location('installer', directory / 'install-session.py')
+    installer = importlib.util.module_from_spec(spec)
+    sys.dont_write_bytecode = True
+    spec.loader.exec_module(installer)
+    installer.handoff(directory / BUNDLE, directory, release['tag_name'][1:], prepare, payload)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--stable', action='store_true', help='Exclude beta/prerelease releases')
@@ -200,9 +238,14 @@ def main():
     with tempfile.TemporaryDirectory(prefix='vitrallis-download-') as temporary:
         directory = Path(temporary).resolve()
         release = select(releases(directory), args.stable, args.release)
-        print('Selected release:', release['tag_name'], flush=True)
+        print('Downloading and verifying', release['tag_name'], flush=True)
         check_download_space(release, directory)
         bundle = download_release(release, directory)
+        if 'HANDOFF' in globals():
+            if not args.release or release['prerelease']:
+                raise ValueError('Setup needs the matching stable release')
+            finish_upgrade(directory, release, *globals()['HANDOFF'])
+            return
         subprocess.run([sys.executable, '-I', str(directory / 'install-session.py'), str(bundle),
                         '--expected-version', release['tag_name'][1:]], check=True, env=env)
         print('Setup complete. Save your work and reboot when ready to start Vitrallis Wayland.')

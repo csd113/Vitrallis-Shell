@@ -45,7 +45,9 @@ impl Settings {
                         UpdateConfirmation::Restore => Request::RestorePrevious,
                     });
                 }
-                if matches!(self.updater.state, State::Available(_)) {
+                if crate::updater::handoff::enabled()
+                    || matches!(self.updater.state, State::Available(_))
+                {
                     self.update_confirmation = Some((UpdateConfirmation::Install, Instant::now()));
                     self.selected = 0; // A second Enter always cancels.
                     self.clear_pointer();

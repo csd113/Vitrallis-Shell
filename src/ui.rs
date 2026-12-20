@@ -102,6 +102,7 @@ pub fn run(platform: &impl Platform, config: &Config) -> Result<(), String> {
     state.settings.startup_splash = startup_splash;
     restore_shell_preferences(&mut state);
     state.rebuild_view(None);
+    state.settings.show_handoff();
     if !catalog.diagnostics.is_empty() {
         state.status = format!("{} APP WARNINGS - SEE LOG", catalog.diagnostics.len());
         if state.apps.is_empty() {
@@ -393,6 +394,9 @@ impl<P: Platform> Heartbeat<'_, '_, '_, P> {
     /// pointer/keyboard/touch path stay in one place so a press can never be
     /// delivered twice.
     fn input(&mut self, mut event: Event) -> Result<Flow, String> {
+        if crate::updater::handoff::enabled() && self.state.settings.updater.state.busy() {
+            return Ok(Flow::Continue);
+        }
         self.keyboard.event(&mut event);
         if closing(&event) && !self.state.app_center.busy {
             return Ok(Flow::Exit);
@@ -885,7 +889,9 @@ fn refresh_shell(state: &mut Launcher, child: &mut ProcessSet) -> bool {
     // Center mutation or pending system operation. Relaunch additionally drains
     // background services through Heartbeat before replacing the process.
     let blocked = state.app_center.busy || child.has_children() || state.settings.pending;
-    state.settings.updater.restore_if_requested(blocked) | dirty
+    state.settings.updater.start_handoff(blocked)
+        | state.settings.updater.restore_if_requested(blocked)
+        | dirty
 }
 
 fn refresh_timezone(state: &mut Launcher, child: &mut ProcessSet) -> bool {
@@ -1463,6 +1469,9 @@ fn submit_setting(
     }
     match request {
         Some(crate::settings::Request::CheckUpdates) => settings.updater.check(),
+        Some(crate::settings::Request::InstallUpdate) if crate::updater::handoff::enabled() => {
+            settings.updater.pending = Some(crate::updater::Pending::Handoff);
+        }
         Some(crate::settings::Request::InstallUpdate) => settings.updater.install(),
         Some(crate::settings::Request::RelaunchUpdate) => settings.updater.request_relaunch(),
         Some(crate::settings::Request::RestorePrevious) => settings.updater.request_restore(),

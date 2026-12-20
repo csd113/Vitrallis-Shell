@@ -1,5 +1,6 @@
 //! Shell-only self-update orchestration. No app discovery, configuration or manifests.
 pub mod bundle;
+pub mod handoff;
 mod release;
 mod transport;
 
@@ -129,6 +130,12 @@ impl State {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum Pending {
+    Restore,
+    Handoff,
+}
+
 #[derive(Debug, Default)]
 pub struct Updater {
     pub state: State,
@@ -138,7 +145,7 @@ pub struct Updater {
     result: Option<Receiver<State>>,
     relaunch_requested: bool,
     relaunch_error: Option<String>,
-    restore_requested: bool,
+    pub pending: Option<Pending>,
     restore_error: Option<String>,
     progress: Arc<Mutex<Option<State>>>,
 }
@@ -237,13 +244,14 @@ impl Updater {
                 | State::Failed(_)
         ) {
             self.restore_error = None;
-            self.restore_requested = true;
+            self.pending = Some(Pending::Restore);
         }
     }
     pub fn restore_if_requested(&mut self, blocked: bool) -> bool {
-        if !std::mem::take(&mut self.restore_requested) {
+        if self.pending != Some(Pending::Restore) {
             return false;
         }
+        self.pending = None;
         if blocked {
             self.restore_error = Some(
                 "Close running apps and finish App Center operations, then select Restore again"
@@ -283,6 +291,20 @@ impl Updater {
         }
         self.restore_error = None;
         self.start(State::Restoring, work);
+    }
+    pub fn start_handoff(&mut self, blocked: bool) -> bool {
+        if self.pending != Some(Pending::Handoff) || !handoff::enabled() || self.state.busy() {
+            return false;
+        }
+        self.pending = None;
+        if blocked {
+            self.state = State::Failed("Close apps and finish App Center work first.".into());
+        } else {
+            self.start(State::Installing, |_| {
+                handoff::launch().map_or_else(State::Failed, |()| State::Idle)
+            });
+        }
+        true
     }
     pub fn check(&mut self) {
         if self.state.busy()

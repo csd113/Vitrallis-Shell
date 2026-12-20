@@ -12,6 +12,7 @@ import importlib.util
 import json
 from pathlib import Path
 import struct
+import shutil
 import subprocess
 import tempfile
 
@@ -190,6 +191,45 @@ def write_bundle(stage, name, entries):
     (stage / (name + '.sha256')).write_text(digest + '  ' + name + '\n')
 
 
+def handoff_contract():
+    path = ROOT / 'integrations/pocketchip/bootstrap.py'
+    spec = importlib.util.spec_from_file_location('bootstrap', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def package_handoff(directory, target, output, tag, runner, wayland):
+    """Finish the matched release only after both builds pass their probes."""
+    contract = handoff_contract()
+    if target != 'armv7-unknown-linux-gnueabihf' or output.exists() or output.is_symlink():
+        raise ValueError('Expected ARMv7 and a new release directory')
+    entries = inventory(directory, target, tag.removeprefix('v'), runner)
+    probe = ([str(runner)] if runner else []) + [str(directory / 'vitrallis'), '--handoff-pin']
+    pin = subprocess.check_output(probe, timeout=5, text=True).strip()
+    if pin != contract.handoff_pin(wayland):
+        raise ValueError('X11 upgrade does not match this Wayland package')
+    with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
+        stage = Path(temporary) / 'release'
+        shutil.copytree(wayland, stage)
+        name = contract.BUNDLE.replace('-wayland-v2', '-v2')
+        write_bundle(stage, name, entries[:-1])
+        generation = 'generations/' + (stage / (name + '.sha256')).read_text().split()[0]
+        installer = stage / 'install-session.py'
+        data = installer.read_bytes()
+        marker = b'BRIDGE_GENERATION = None\n'
+        if data.count(marker) != 1:
+            raise ValueError('Missing X11 upgrade marker')
+        data = data.replace(marker, ('BRIDGE_GENERATION = ' + repr(generation) + '\n').encode())
+        compile(data, str(installer), 'exec')
+        installer.write_bytes(data)
+        (stage / 'install-session.py.sha256').write_text(
+            hashlib.sha256(data).hexdigest() + '  install-session.py\n')
+        if contract.handoff_pin(stage, generation) != pin:
+            raise ValueError('Upgrade payload changed during packaging')
+        stage.rename(output)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bin-dir', required=True, type=Path)
@@ -197,8 +237,16 @@ def main():
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--tag', required=True)
     parser.add_argument('--runner', type=Path, help='Local emulator for cross-built executables')
+    parser.add_argument('--wayland', type=Path, help='Finish an ARM release with its X11 handoff')
+    parser.add_argument('--print-pin', action='store_true')
     args = parser.parse_args()
     try:
+        if args.print_pin:
+            print(handoff_contract().handoff_pin(args.output))
+            return
+        if args.wayland:
+            package_handoff(args.bin_dir, args.target, args.output, args.tag, args.runner, args.wayland)
+            return
         package(args.bin_dir, args.target, args.output, args.tag, args.runner)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f'Vitrallis release packaging failed: {error}\n')

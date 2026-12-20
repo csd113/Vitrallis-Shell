@@ -1380,6 +1380,18 @@ fn update_detail(
     confirming: Option<crate::settings::UpdateConfirmation>,
 ) -> String {
     use crate::{settings::UpdateConfirmation, updater::State};
+    if crate::updater::handoff::enabled() {
+        if confirming.is_some() {
+            return "Save work and close apps. Setup needs admin\napproval to install missing Debian libraries,\nchange login and enable battery protection.\nX11-only apps will no longer run.".into();
+        }
+        if let State::Failed(message) = &settings.updater.state {
+            return message.clone();
+        }
+        if settings.updater.state.busy() {
+            return "Follow setup in Terminal. No command needed.".into();
+        }
+        return "X11 upgrade assistant. Finish switching to Wayland\nwhen ready. Your files, settings and App Center\ndata stay in place. X11-only apps will not run.".into();
+    }
     match (confirming, &settings.updater.state) {
         (Some(UpdateConfirmation::Install), State::Available(release))
             if cfg!(all(target_os = "linux", target_arch = "arm")) => format!(
@@ -1462,7 +1474,9 @@ fn update_panel(canvas: &mut Screen, layout: &Layout, settings: &Settings) -> Re
     }
     // Once relaunch is committed, input is held while service children finish.
     // Do not advertise Back or another relaunch action during that short wait.
-    if settings.updater.relaunch_pending() {
+    if settings.updater.relaunch_pending()
+        || (crate::updater::handoff::enabled() && settings.updater.state.busy())
+    {
         return Ok(());
     }
     let action = update_action(confirming, &settings.updater.state);
@@ -1498,6 +1512,13 @@ const fn update_action(
     state: &crate::updater::State,
 ) -> &'static str {
     use crate::{settings::UpdateConfirmation, updater::State};
+    if crate::updater::handoff::enabled() && !state.busy() {
+        return if confirming.is_some() {
+            "Start setup"
+        } else {
+            "Set up Wayland"
+        };
+    }
     match confirming {
         Some(UpdateConfirmation::Install) => "Confirm Install",
         Some(UpdateConfirmation::Restore) => "Confirm Restore",

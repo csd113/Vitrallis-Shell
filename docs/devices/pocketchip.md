@@ -7,18 +7,19 @@ leave desktop files and the original PocketHome configuration untouched.
 
 ## Upgrading from 1.0.6
 
-Keep 1.0.6 installed. Its update screen can report “No shell build is available
-for this platform” because it only accepts X11 builds. After v1.1.0 is published,
-save your work, close apps and choose **Exit Vitrallis**. Over SSH as the same
-desktop user, run the [pinned v1.1.0 command](../../README.md#install-pocketchip-wayland-110).
-Allow setup to configure the system and reboot after success.
+Follow the [Software Updates steps](../../README.md#install-pocketchip-wayland-110).
+Relaunch opens the X11 assistant. You can close it until you're ready.
+Setup verifies the Wayland download before requesting administrator approval.
+Ctrl+C cancels at the password prompt. Close Terminal to retry in Settings.
+Keep power connected during installation. Debian libraries already added
+and platform provisioning can remain after a later failure.
 
 Setup verifies the managed installation, restores the original PocketHome
 command inside Awesome and removes the matching Vitrallis desktop shortcut.
 It keeps other configuration, files, app saves and App Center data.
 
 - **If setup fails during activation**, a completed rollback restores the
-  1.0.6 build, helpers and Awesome startup. If a file was edited, review the
+  active X11 build, helpers and Awesome startup. If a file was edited, review the
   named file and any copies in `~/.local/share/vitrallis-backups/`. After an
   interruption, rerun the pinned installer before rebooting. Keep recovery
   markers intact.

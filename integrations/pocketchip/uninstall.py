@@ -139,7 +139,7 @@ INSTALL_STAGE = re.compile(r'install-[a-z0-9_]{8}')
 MAX_BUNDLE = 384 * 1024 * 1024 + 256
 
 
-def configure_session(enable):
+def configure_session(enable, *, interactive=True):
     """Only the root-owned platform helper may change the login command."""
     user = pwd.getpwuid(os.getuid()).pw_name
     payload = None
@@ -153,7 +153,7 @@ def configure_session(enable):
         # helper checks both hashes against its own release pins before use.
         payload = file_digest(generation / 'vitrallis-wayland')
         payload += read_file(generation / 'vitrallis', 64 * 1024 * 1024)
-    subprocess.run(['/usr/bin/sudo', '--', '/usr/bin/python3', '-I',
+    subprocess.run(['/usr/bin/sudo', *([] if interactive else ['-n']), '--', '/usr/bin/python3', '-I',
                     '/usr/libexec/vitrallis-pocketchip-gpu.py',
                     '--enable-session' if enable else '--disable-session', user], input=payload, check=True)
 
