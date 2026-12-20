@@ -15,6 +15,8 @@ bundle under the exact historical filename, then seal its generation
 digest into the installer. Only this digest field is normalized when
 computing the pin. Verify both bundles, helper sidecars and the complete
 Settings flow in isolation before publishing the single reviewed draft.
+Review the [frozen assistant advisories](dependencies.md#frozen-x11-assistant)
+and [license inventory](dependency-licenses.md) before approving distribution.
 
 The shipped 1.0.6 updater picks the newest stable tag first, then probes
 all four Vitrallis versions. A separate 1.0.7 release would disappear from

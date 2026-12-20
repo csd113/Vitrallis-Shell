@@ -1,6 +1,6 @@
 # Licensing and third-party notices
 
-Audit refreshed **2026-11-27**. Project-owned code, documentation and original artwork
+Dependency inventory updated **2026-12-20**. Project-owned code, documentation and original artwork
 are offered under the root [MIT License](LICENSE), at the owner's direction.
 This grants no rights to third-party material outside the project-owned artwork described below.
 Copyright remains with the respective contributors; no assignment is implied.
@@ -30,6 +30,10 @@ text or a documented source offer before that binary is cleared.
 - SDL2 is dynamically supplied by the OS through pkg-config, not built with the
   bundled SDL feature. The sdl2-sys crate also carries SDL's zlib terms. Preserve
   those notices if redistributing its sources or a runtime library.
+- The PocketCHIP compositor uses Smithay and the Wayland libraries. The
+  inventory records the release locks and missing texts. Resolve missing
+  compositor attributions including drm-fourcc, libseat and libseat-sys
+  before distribution.
 - Arti **2.9.0** is a separate bundled executable, built by
   `scripts/build-arti.sh` with the selected published feature set and a separate Cargo lock. Its metadata
   declares MIT OR Apache-2.0; the MIT text at the exact source revision is

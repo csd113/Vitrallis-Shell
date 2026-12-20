@@ -17,9 +17,9 @@ bus and mixer without launching command-line clients. Native and cross builds
 need target pkg-config metadata for SDL2, dbus-1 and alsa. On 32-bit glibc,
 alsa-sys also needs a target C compiler and headers to check the time ABI.
 
-## Dependency review (2026-11-27)
+## Dependency review (2026-12-20)
 
-Nine of the ten direct registry dependencies use their newest non-yanked stable
+Eleven of the twelve direct registry dependencies use their newest non-yanked stable
 release. SDL2 uses the newest stable patch compatible with the ARMv7 build.
 The manifest records those versions as minimum compatible requirements; the
 lockfile fixes the exact resolved graph for release and CI builds.
@@ -28,17 +28,24 @@ lockfile fixes the exact resolved graph for release and CI builds.
 | --- | --- | --- |
 | sdl2 | 0.38.1 | `use-pkgconfig`; SDL2 supplied by the operating system |
 | font8x8 | 0.3.1 | Unicode tables only; defaults disabled |
-| libc | 0.2.191 | POSIX boundary in the shared native crate, Terminal and Shell |
+| libc | 0.2.192 | POSIX boundary in the shared native crate, Terminal and Shell |
 | vt100 | 0.18.1 | ANSI/VT terminal state |
-| serde_json | 1.0.154 | Bounded JSON input |
-| serde | 1.0.229 | Recursive duplicate-key-rejecting JSON visitor |
+| serde_json | 1.0.157 | Bounded JSON input |
+| serde | 1.0.230 | Recursive duplicate-key-rejecting JSON visitor |
 | toml | 1.2.3+spec-1.1.0 | `std`, `parse`, `serde`; defaults disabled |
 | semver | 1.0.28 | Standard version precedence |
-| sha2 | 0.11.2 | Streaming SHA-256; defaults disabled |
+| sha2 | 0.11.3 | Streaming SHA-256; defaults disabled |
 | png | 0.18.1 | Bounded icon decoding and validation |
+| alsa | 0.12.2 | Linux mixer |
+| dbus | 0.9.12 | Linux system bus |
 
 The review checked direct and locked transitive versions against the live
-crates.io index, including newer semver-incompatible releases.
+crates.io index, including newer semver-incompatible releases. The workspace,
+Smithay 0.7.1 compositor and Arti 2.9.0 companion locks contain 60, 124 and
+720 registry entries respectively. After Cargo resolution, 7, 48 and 157
+entries respectively have a newer stable release outside the selected graph.
+No registry version in the refreshed locks was yanked. The compositor uses font8x8 0.3.1.
+Keep the standalone locks separate to respect each upstream feature set.
 
 Declared license expressions and the verbatim notice texts for these
 dependencies, the shared Arti executable and recorded artwork provenance are
@@ -57,14 +64,16 @@ Sources: [crates.io index](https://index.crates.io/config.json),
 
 `sdl2-sys` 0.39.0 fails to compile on `armv7-unknown-linux-gnueabihf`. Its
 pre-generated bindings use 64-bit layout assertions for types including
-`SDL_Locale`. Keep `sdl2` and `sdl2-sys` together at 0.38.1 to retain the current
+`SDL_Locale` (8 bytes on ARMv7 against an assertion of 16). A locked release build
+with Debian 12 SDL2 2.26.5 produced 24 E0080 errors. Keep `sdl2` and `sdl2-sys` together at 0.38.1 to retain the current
 ARMv7 `use-pkgconfig` build with system SDL2 and no binding generation step.
 
 | Dependency retained | Newest stable | Required by |
 | --- | --- | --- |
 | bitflags 1.3.2 | 2.13.2 | SDL2 0.38.1 requires 1.x; PNG uses 2.x alongside it |
 | miniz_oxide 0.8.9 | 0.9.1 | PNG 0.18.1 requires 0.8; flate2 uses the latest 0.9 alongside it |
-| version-compare 0.1.1 | 0.2.1 | SDL2-sys 0.38.1 has a 0.1 build dependency |
+| version-compare 0.1.1 | 0.2.2 | SDL2-sys 0.38.1 has a 0.1 build dependency |
+| windows-sys 0.61.2 / windows-link 0.2.1 | 0.101.0 | DBus declares windows-sys 0.61 for Windows, which requires windows-link 0.2 |
 
 Cargo cannot replace the retained transitive entries with incompatible versions
 without upstream changes.
@@ -76,7 +85,7 @@ Remove each exception when upstream requirements converge. Avoid forks or unused
 direct dependencies to force incompatible transitive upgrades.
 
 Compression uses the pure Rust miniz backend. The lockfile includes `zlib-rs`
-0.6.9 through an optional PNG/flate2 feature that the workspace leaves disabled.
+0.6.10 through an optional PNG/flate2 feature that the workspace leaves disabled.
 
 Reproduce the review after manifest changes:
 
@@ -111,15 +120,44 @@ The bundle builds **Arti 2.9.0** from the checksum-verified publisher archive
 and the [companion Cargo lock](../scripts/arti.Cargo.lock). To refresh dependencies,
 run `cargo update` in the extracted publisher crate, copy the refreshed lock into
 `scripts/arti.Cargo.lock`, and validate both Linux targets and their notices.
-It does not use the unmodified upstream lock. This lets an already-installed
-1.0.4 updater verify the genuine 2.7.0 version and install the bridge. The
-new updater accepts stable Arti 2.x releases from 2.7 when the required proxy
-interface is present. This is not a promise of future major-version compatibility.
+The historical 1.0.4 updater required an exact 2.7.0 executable. Keep that
+release intact. Current clients accept stable Arti 2.x from 2.7.0 with the
+required proxy interface. The publisher checksum and release lock remain
+independent of that compatibility rule.
 
-The bridge updates Rustls, WebPKI, ctutils, URL and the Zstandard crates without
-altering Arti source or its selected features. Both ARMv7 and x86-64 graphs retain
-three advisory findings for bundled SQLite, RSA and crypto-bigint. Their scope
-and limitations are described in the [release notes](releases.md#compatibility-and-security).
+### Frozen X11 assistant
+
+The release job reads the workspace manifest, workspace lock, Arti source
+pin and Arti lock from the [reviewed X11 checkpoint](https://github.com/csd113/Vitrallis-Shell/commit/aab042447c2f2be3e8e01315cc2c6a818cfeee6f).
+Keep that commit reachable. The assistant embeds the pin of the newly
+built Wayland payload. Its own dependency set stays separate. Before a
+subsequent tag, review the assistant inputs for the new version and repeat
+the 1.0.6 Settings test. A version mismatch must fail packaging.
+
+**Publication review required.** Both frozen locks contain yanked serde,
+serde_core and serde_derive 1.0.229. Both also contain serde_json 1.0.154,
+flagged by [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html),
+[RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html)
+and [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659.html).
+The frozen Arti lock has the two additional vulnerabilities described below.
+Review a separate targeted update for the assistant before distribution.
+
+### Advisory review
+
+Run `cargo audit --file` for each of the three locks. The workspace passed.
+The compositor has two warnings via Smithay's cgmath 0.18.0 dependency,
+[maintenance](https://rustsec.org/advisories/RUSTSEC-2026-0196.html) and
+[column swapping](https://rustsec.org/advisories/RUSTSEC-2026-0197.html).
+No patched version was available.
+
+Arti's lock fails audit for [rsa 0.9.10](https://rustsec.org/advisories/RUSTSEC-2023-0071.html)
+and [crypto-bigint 0.5.5](https://rustsec.org/advisories/RUSTSEC-2026-0387.html).
+The fixes require different dependency lines (0.10+ and 0.7.6+ respectively).
+The selected ARMv7 and x86-64 release feature trees include rsa and omit
+crypto-bigint. Both trees include humantime and the paste proc macro.
+The remaining maintenance warnings cover async-std, both bincode versions,
+chrono and pin-utils in the full lock. Review these before distribution.
+The earlier SQLite advisory no longer appears with libsqlite3-sys 0.40.0.
 
 ## Application dependency boundaries
 
@@ -137,7 +175,7 @@ rename/no-follow flags, socket ownership, PTYs, polling and controlling terminal
 An owned child guard kills/reaps on early failure and shutdown; the post-fork
 callback performs only documented async-signal-safe calls.
 
-Terminal's vt100 parser uses vte 0.15.0, unicode-width 0.2.3 and arrayvec 0.7.8.
+Terminal's vt100 parser uses vte 0.15.0, unicode-width 0.2.3 and arrayvec 0.7.9.
 The adapter caps control strings at 4 KiB and discards excess through their
 terminator. Replies, scrollback, geometry and PTY queues have separate bounds.
 The upstream parser remains part of the dependency trust boundary. The focused

@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Build prerequisites
         run: |
           apt-get update
@@ -66,8 +67,18 @@ jobs:
           }
           package_arm --output target/wayland
           pin=$(package_arm --output target/wayland --print-pin)
-          VITRALLIS_HANDOFF_PIN="$pin" cargo build --locked --release -p vitrallis-shell \
-            --target armv7-unknown-linux-gnueabihf
+          (
+            # Keep the assistant's dependency inputs at the reviewed X11 checkpoint.
+            # A later release must explicitly review its matching version and locks.
+            bridge=aab042447c2f2be3e8e01315cc2c6a818cfeee6f
+            trap 'git restore --source=HEAD --worktree -- Cargo.toml Cargo.lock scripts/arti.Cargo.lock scripts/build-arti.sh' EXIT
+            for input in Cargo.toml Cargo.lock scripts/arti.Cargo.lock scripts/build-arti.sh; do
+              git show "$bridge:$input" > "$input"
+            done
+            VITRALLIS_HANDOFF_PIN="$pin" cargo build --locked --release --workspace --all-features \
+              --target armv7-unknown-linux-gnueabihf
+            sh scripts/build-arti.sh armv7-unknown-linux-gnueabihf target/armv7-unknown-linux-gnueabihf/release
+          )
           package_arm --wayland target/wayland --output target/arm-shell-release
       - name: Verify release notices and PocketCHIP installer
         run: |
