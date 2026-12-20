@@ -6,7 +6,7 @@ This grants no rights to third-party material outside the project-owned artwork 
 Copyright remains with the respective contributors; no assignment is implied.
 
 [Dependency inventory](docs/dependency-licenses.md) records exact cached crate
-versions, declared license expressions and gaps. [Verbatim license and notice
+versions, declared license expressions and source credits. [License and notice
 texts](THIRD_PARTY_LICENSES.txt) preserve upstream attributions, including nested
 notices. Keep this file, those texts and LICENSE with source distributions and
 applicable binary distribution documentation. An MIT/Apache alternative permits
@@ -14,11 +14,10 @@ choosing MIT; an AND expression requires both terms. Apache-only components reta
 their license and applicable NOTICE/attribution requirements. These files do not
 relicense dependencies or certify that existing artifacts contain their notices.
 
-The inventory is deliberately conservative: it also covers optional, build-only
-and other-target crates from upstream lockfiles. Those entries are not part of the
-shipped binaries and do not by themselves add binary distribution obligations.
-Any gap for a crate that *is* linked into a distributed binary still needs its
-text or a documented source offer before that binary is cleared.
+The inventory includes the patched X11 assistant and companion locks, the
+current workspace, Wayland and Arti locks, and historical entries. It includes
+optional, build-only and other-target crates. Check the selected features and
+the exact distribution when reviewing binary obligations.
 
 ## Components and assets
 
@@ -31,9 +30,9 @@ text or a documented source offer before that binary is cleared.
   bundled SDL feature. The sdl2-sys crate also carries SDL's zlib terms. Preserve
   those notices if redistributing its sources or a runtime library.
 - The PocketCHIP compositor uses Smithay and the Wayland libraries. The
-  inventory records the release locks and missing texts. Resolve missing
-  compositor attributions including drm-fourcc, libseat and libseat-sys
-  before distribution.
+  drm-fourcc, libseat and libseat-sys crates declare MIT without a separate
+  license file. Text 83330a27667f812e supplies the standard terms with
+  source credits from their published packages.
 - Arti **2.9.0** is a separate bundled executable, built by
   `scripts/build-arti.sh` with the selected published feature set and a separate Cargo lock. Its metadata
   declares MIT OR Apache-2.0; the MIT text at the exact source revision is
@@ -46,9 +45,9 @@ text or a documented source offer before that binary is cleared.
   MPL-2.0 `priority-queue`, with `option-ext` (MPL-2.0) and `ring`
   (Apache-2.0 AND ISC) texts retained. `libsqlite3-sys` bundles SQLite (public
   domain), `zstd-sys` bundles Zstandard 1.6.0 (BSD-3-Clause) and `liblzma-sys`
-  bundles XZ Utils liblzma (0BSD); their notices are preserved. A complete
-  binary notice set still requires resolving any missing text for a crate that is
-  actually linked.
+  bundles XZ Utils liblzma (0BSD); their notices are preserved. The optional
+  tor-geoip-db crate includes data converted from the IPFire Location database.
+  Its export headers and CC BY-SA 4.0 links are retained in the collected texts.
   The bridge notice additions cover the reviewed lock changes. The historical
   2.8.0 inventory remains recorded separately.
   The earlier 1.0.3 refresh verified all 426 selected ARMv7 normal/build packages and

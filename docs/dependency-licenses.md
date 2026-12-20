@@ -1,22 +1,29 @@
 # Dependency license inventory
 
-The inventory uses the workspace, Wayland and release Arti locks,
-and registry metadata and notice files. It includes optional, build and
-other-target dependencies. Text IDs identify the upstream source bytes by the
-first 16 hexadecimal digits of SHA-256. The [collected texts](../THIRD_PARTY_LICENSES.txt)
-retain the wording with normalized line endings and trailing whitespace where
-needed.
+The five release locks cover 863 distinct registry package versions, including
+optional, build and other-target dependencies. These are the workspace,
+compositor and Arti locks plus the [patched X11 locks](dependencies.md#frozen-x11-assistant).
+The tables also retain earlier releases. Each Text ID identifies the first
+16 hexadecimal digits of a source SHA-256 in the [collected texts](../THIRD_PARTY_LICENSES.txt).
+Line endings and trailing whitespace may differ in the displayed copy.
+See also the [Rust binary runtime inventory](rust-runtime-licenses.md).
 
-The separate [Rust binary runtime inventory](rust-runtime-licenses.md) covers
-the Rust 1.100.1 standard library and compiler intrinsics. Resolve any missing
-notice that applies to a shipped binary before clearing a release.
+When a crate omitted its license file, the review used published source
+metadata and upstream license files where available. Three ARM dependencies
+declare MIT and omit a standalone license in both the crate and its recorded
+source revision. See
+[drm-fourcc](https://github.com/danielzfranklin/drm-fourcc-rs/tree/7b9f80060ffd4b35cd236437e65a17fb517d163c),
+[libseat](https://github.com/PolyMeilex/libseat-rs/tree/00a7f14ae1cac8e475ec90bfdfb05884f53e1d0c)
+and [libseat-sys](https://github.com/PolyMeilex/libseat-rs/tree/cfc67eeb449b5a034a192a2fa8d23ca44d59832d).
+Text 83330a27667f812e supplies the [standard MIT terms](https://spdx.org/licenses/MIT.html)
+with source credits. It also covers packages that only declare or link
+those terms. No copyright date or ownership is inferred from authorship.
+The optional tor-geoip-db data has separate IPFire attribution and
+[CC BY-SA 4.0 terms](https://creativecommons.org/licenses/by-sa/4.0/).
 
 ## Current workspace, compositor and Arti lock refresh
 
-These entries supplement the historical inventory below. They include
-optional and other-target dependencies. Where a package omitted a text,
-the upstream repository at its recorded source revision was checked for
-the compositor. Missing texts still require review before distribution.
+These entries supplement the historical inventory below.
 
 | Crate | Version | Cargo license | Text IDs |
 | --- | --- | --- | --- |
@@ -28,7 +35,7 @@ the compositor. Missing texts still require review before distribution.
 | anstyle-wincon | 3.0.12 | MIT OR Apache-2.0 | c6596eb7be8581c1, 6efb0476a1cc0850 |
 | appendlist | 1.4.0 | MIT | 8fa20f0d2c41c256 |
 | approx | 0.4.0 | Apache-2.0 | cfc7749b96f63bd3 |
-| arti-rpcserver | 0.49.0 | MIT OR Apache-2.0 | Missing text |
+| arti-rpcserver | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | async-fs | 2.3.0 | Apache-2.0 OR MIT | a60eea8175145316, 23f18e03dc49df91 |
 | async-io | 2.7.0 | Apache-2.0 OR MIT | a60eea8175145316, 23f18e03dc49df91 |
 | async-lock | 3.5.0 | Apache-2.0 OR MIT | a60eea8175145316, 23f18e03dc49df91 |
@@ -55,9 +62,9 @@ the compositor. Missing texts still require review before distribution.
 | downcast-rs | 1.2.1 | MIT/Apache-2.0 | 8173d5c29b4f956d, fb252fecf98d9af8 |
 | drm | 0.14.1 | MIT | 23f18e03dc49df91 |
 | drm-ffi | 0.9.1 | MIT | 23f18e03dc49df91 |
-| drm-fourcc | 2.2.0 | MIT | Missing text |
+| drm-fourcc | 2.2.0 | MIT | 83330a27667f812e |
 | drm-sys | 0.8.1 | MIT | 23f18e03dc49df91 |
-| equix | 0.8.2 | LGPL-3.0-only | Missing text |
+| equix | 0.8.2 | LGPL-3.0-only | 8ceb4b9ee5adedde, da7eabb7bafdf7d3 |
 | erased-serde | 0.4.12 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
 | futures-lite | 2.7.0 | Apache-2.0 OR MIT | a60eea8175145316, 23f18e03dc49df91, 6226d0632e2e1a80 |
 | gbm | 0.18.0 | MIT | 56ab09c42eb25164 |
@@ -85,8 +92,8 @@ the compositor. Missing texts still require review before distribution.
 | jiff-tzdb | 0.1.10 | Unlicense OR MIT | 01c266bced4a434d, 0f96a83840e146e4, 7e12e5df4bae12cb |
 | jiff-tzdb | 1.0.0 | Unlicense OR MIT | 01c266bced4a434d, 0f96a83840e146e4, 7e12e5df4bae12cb |
 | jiff-tzdb-platform | 1.0.0 | Unlicense OR MIT | 01c266bced4a434d, 0f96a83840e146e4, 7e12e5df4bae12cb |
-| jni | 0.22.5 | MIT OR Apache-2.0 | Missing text |
-| jni-macros | 0.22.5 | MIT OR Apache-2.0 | Missing text |
+| jni | 0.22.5 | MIT OR Apache-2.0 | a60eea8175145316, fea1d5bf3dd71605 |
+| jni-macros | 0.22.5 | MIT OR Apache-2.0 | a60eea8175145316, fea1d5bf3dd71605 |
 | jobserver | 0.1.36 | MIT OR Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
 | js-sys | 0.3.107 | MIT OR Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
 | keccak | 0.2.4 | Apache-2.0 OR MIT | a9040321c3712d8f, 8c7516d4b27b1e49 |
@@ -94,8 +101,8 @@ the compositor. Missing texts still require review before distribution.
 | libc | 0.2.192 | MIT OR Apache-2.0 | 62c7a1e35f564068, 123a331b5dbf04c3 |
 | libloading | 0.8.9 | ISC | b29f8b01452350c2 |
 | liblzma-sys | 0.4.11 | MIT OR Apache-2.0 | a60eea8175145316, a90e2da47bdc152c |
-| libseat | 0.2.4 | MIT | Missing text |
-| libseat-sys | 0.2.0 | MIT | Missing text |
+| libseat | 0.2.4 | MIT | 83330a27667f812e |
+| libseat-sys | 0.2.0 | MIT | 83330a27667f812e |
 | libudev-sys | 0.1.4 | MIT | 871afd9d691846de |
 | linux-raw-sys | 0.4.15 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 3290ae0fbc9ddb77, a60eea8175145316, 268872b9816f90fd, 23f18e03dc49df91 |
 | linux-raw-sys | 0.9.4 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 3290ae0fbc9ddb77, a60eea8175145316, 268872b9816f90fd, 23f18e03dc49df91 |
@@ -110,7 +117,7 @@ the compositor. Missing texts still require review before distribution.
 | openssl-src | 400.1.0+4.1.0 | MIT/Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
 | openssl-sys | 0.9.119 | MIT | 378f5840b258e277 |
 | os_pipe | 1.2.4 | MIT | 8f71659370c5268d |
-| otlp-file-exporter | 0.2.2 | MIT OR Apache-2.0 | Missing text |
+| otlp-file-exporter | 0.2.2 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | pem | 4.0.1 | MIT | b7c76ff4466a3aeb |
 | polling | 3.12.0 | Apache-2.0 OR MIT | a60eea8175145316, 23f18e03dc49df91 |
 | profiling | 1.0.18 | MIT OR Apache-2.0 | 10d30a673cd5e934, c8167fdeeed46d3f |
@@ -119,10 +126,10 @@ the compositor. Missing texts still require review before distribution.
 | prost-derive | 0.14.6 | Apache-2.0 | a60eea8175145316 |
 | prost-types | 0.14.6 | Apache-2.0 | a60eea8175145316 |
 | quick-xml | 0.41.0 | MIT | 5b2c207dcf571267 |
-| r-efi | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | Missing text |
+| r-efi | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | cfb1806058da8317 |
 | rand | 0.10.5 | MIT OR Apache-2.0 | b45e2cf53cd85e1c, 35242e7a83f69875, 209fbbe0ad52d923 |
 | rangemap | 1.10.0 | MIT/Apache-2.0 | 1c7745cc26c7294b, 29a4c3823ee29ee5 |
-| rsqlite-vfs | 0.2.0 | MIT | Missing text |
+| rsqlite-vfs | 0.2.0 | MIT | e1c1975c3474cce3 |
 | rustix | 0.38.44 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 377c2e7c53250cc5, a60eea8175145316, 268872b9816f90fd, 23f18e03dc49df91 |
 | rustls | 0.23.49 | Apache-2.0 OR ISC OR MIT | a60eea8175145316, 7cfafc877eccc46c, 709e3175b4212f7b |
 | schannel | 0.1.31 | MIT | 18f1de59396251e7 |
@@ -140,20 +147,20 @@ the compositor. Missing texts still require review before distribution.
 | socket2 | 0.6.7 | MIT OR Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
 | sqlite-wasm-rs | 0.6.3 | MIT | e1c1975c3474cce3 |
 | sync_wrapper | 1.0.3 | Apache-2.0 | 0d542e0c8804e39a |
-| test-temp-dir | 0.9.2 | MIT OR Apache-2.0 | Missing text |
+| test-temp-dir | 0.9.2 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | tokio | 1.54.2 | MIT | 253cd04c6714889d |
 | toml_edit | 0.25.22+spec-1.1.0 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
 | tonic | 0.14.11 | MIT | 5c686e0f7978412b |
-| tonic-prost | 0.14.11 | MIT | Missing text |
-| tor-cert-x509 | 0.49.0 | MIT OR Apache-2.0 | Missing text |
-| tor-geoip | 0.49.0 | MIT OR Apache-2.0 | Missing text |
-| tor-hsrproxy | 0.49.0 | MIT OR Apache-2.0 | Missing text |
-| tor-hsservice | 0.49.0 | MIT OR Apache-2.0 | Missing text |
-| tor-ptmgr | 0.49.0 | MIT OR Apache-2.0 | Missing text |
-| tor-relay-crypto | 0.49.0 | MIT OR Apache-2.0 | Missing text |
-| tor-rpc-connect | 0.49.0 | MIT OR Apache-2.0 | Missing text |
-| tor-rpcbase | 0.49.0 | MIT OR Apache-2.0 | Missing text |
-| tor-rtmock | 0.49.0 | MIT OR Apache-2.0 | Missing text |
+| tonic-prost | 0.14.11 | MIT | 5c686e0f7978412b |
+| tor-cert-x509 | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-geoip | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-hsrproxy | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-hsservice | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-ptmgr | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-relay-crypto | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-rpc-connect | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-rpcbase | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-rtmock | 0.49.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | tracing | 0.1.45 | MIT | 898b1ae9821e98da |
 | tracing-appender | 0.2.6 | MIT | 898b1ae9821e98da |
 | tracing-attributes | 0.1.32 | MIT | 898b1ae9821e98da |
@@ -192,6 +199,63 @@ the compositor. Missing texts still require review before distribution.
 | xxhash-rust | 0.8.21 | BSL-1.0 | c9bff75738922193 |
 | zerocopy-derive | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | 9d185ac6703c4b04, 83c1763356e822ad, 1a2f5c12ddc934d5 |
 | zlib-rs | 0.6.10 | Zlib | e72111c52b7d96eb |
+
+## Additional bridge and historical package versions
+
+| Crate | Version | Cargo license | Text IDs |
+| --- | --- | --- | --- |
+| arti-rpcserver | 0.46.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| aws-lc-rs | 1.17.3 | ISC AND (Apache-2.0 OR ISC) | b50b376e7d24a059 |
+| aws-lc-rs | 1.19.0 | ISC AND (Apache-2.0 OR ISC) | b50b376e7d24a059 |
+| aws-lc-sys | 0.43.0 | ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) | 728536b4160e051f |
+| aws-lc-sys | 0.47.0 | ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) | 728536b4160e051f |
+| const-hex | 1.19.1 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
+| crossbeam-deque | 0.8.7 | MIT OR Apache-2.0 | a60eea8175145316, 5734ed989dfca1f6 |
+| crossbeam-epoch | 0.9.20 | MIT OR Apache-2.0 | a60eea8175145316, 5734ed989dfca1f6 |
+| ctrlc | 3.5.3 | MIT/Apache-2.0 | 3481c338b8e2760b, 23f18e03dc49df91 |
+| erased-serde | 0.4.11 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
+| generator | 0.8.9 | MIT/Apache-2.0 | 7ecb6108c3b85703, d0efb39501d05934 |
+| hickory-proto | 0.26.1 | MIT OR Apache-2.0 | 6b9522191b8cb712, dc470946f0a12750 |
+| hyper | 1.13.0 | MIT | 2d01890414494742 |
+| jiff-static | 1.1.0 | Unlicense OR MIT | 01c266bced4a434d, 0f96a83840e146e4, 7e12e5df4bae12cb |
+| openssl | 0.10.82 | Apache-2.0 | f3d4287b4a21c517, c6596eb7be8581c1 |
+| openssl-sys | 0.9.118 | MIT | 378f5840b258e277 |
+| opentelemetry | 0.32.0 | Apache-2.0 | c71d239df91726fc |
+| opentelemetry-appender-tracing | 0.32.0 | Apache-2.0 | c71d239df91726fc |
+| opentelemetry-http | 0.32.0 | Apache-2.0 | c71d239df91726fc |
+| opentelemetry-otlp | 0.32.0 | Apache-2.0 | c71d239df91726fc |
+| opentelemetry-proto | 0.32.0 | Apache-2.0 | c71d239df91726fc |
+| opentelemetry_sdk | 0.32.1 | Apache-2.0 | c71d239df91726fc |
+| otlp-file-exporter | 0.1.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| portable-atomic | 1.14.0 | Apache-2.0 OR MIT | 0d542e0c8804e39a, 23f18e03dc49df91 |
+| proptest | 1.11.0 | MIT OR Apache-2.0 | a60eea8175145316, d8e0806926ce9f0a |
+| rand_xorshift | 0.4.0 | MIT OR Apache-2.0 | 90eb64f0279b0d94, 35242e7a83f69875, 209fbbe0ad52d923 |
+| similar | 3.1.1 | Apache-2.0 | a60eea8175145316 |
+| similar | 3.2.1 | Apache-2.0 | a60eea8175145316 |
+| socket2 | 0.5.10 | MIT OR Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
+| tonic | 0.14.9 | MIT | 5c686e0f7978412b |
+| tonic-prost | 0.14.9 | MIT | 5c686e0f7978412b |
+| tor-cert-x509 | 0.46.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-geoip | 0.46.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-hsrproxy | 0.46.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-ptmgr | 0.46.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-relay-crypto | 0.46.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-rpc-connect | 0.46.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tor-rpcbase | 0.46.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
+| tracing-opentelemetry | 0.33.0 | MIT | 898b1ae9821e98da |
+| value-bag | 1.13.2 | Apache-2.0 OR MIT | a60eea8175145316, 5d1bf69a3993489f |
+| wasm-bindgen-futures | 0.4.76 | MIT OR Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
+| web-sys | 0.3.103 | MIT OR Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
+| windows-sys | 0.45.0 | MIT OR Apache-2.0 | c16f8dcf1a368b83, c2cfccb812fe4821 |
+| windows-targets | 0.42.2 | MIT OR Apache-2.0 | c16f8dcf1a368b83, c2cfccb812fe4821 |
+| windows_aarch64_gnullvm | 0.42.2 | MIT OR Apache-2.0 | c16f8dcf1a368b83, c2cfccb812fe4821 |
+| windows_aarch64_msvc | 0.42.2 | MIT OR Apache-2.0 | c16f8dcf1a368b83, c2cfccb812fe4821 |
+| windows_i686_gnu | 0.42.2 | MIT OR Apache-2.0 | c16f8dcf1a368b83, c2cfccb812fe4821 |
+| windows_i686_msvc | 0.42.2 | MIT OR Apache-2.0 | c16f8dcf1a368b83, c2cfccb812fe4821 |
+| windows_x86_64_gnu | 0.42.2 | MIT OR Apache-2.0 | c16f8dcf1a368b83, c2cfccb812fe4821 |
+| windows_x86_64_gnullvm | 0.42.2 | MIT OR Apache-2.0 | c16f8dcf1a368b83, c2cfccb812fe4821 |
+| windows_x86_64_msvc | 0.42.2 | MIT OR Apache-2.0 | c16f8dcf1a368b83, c2cfccb812fe4821 |
+| zerocopy-derive | 0.8.55 | BSD-2-Clause OR Apache-2.0 OR MIT | 9d185ac6703c4b04, 83c1763356e822ad, 1a2f5c12ddc934d5 |
 
 ## Linux status controls
 
@@ -349,8 +413,7 @@ The 2026-11-27 review checked the workspace lock and the complete upstream
 Arti 2.8.0 lock. The table adds rows for new versions. Existing rows below also
 apply where their versions recur. All 51 workspace registry entries and the
 selected Arti normal/build graphs for ARMv7 (423 packages), AArch64 (423) and
-x86-64 (424) have notice references. `MISSING` in the new rows applies to entries
-outside those graphs.
+x86-64 (424) have notice references. The later reconciliation includes optional and other-target entries.
 
 | Crate | Version | Declared terms | Text IDs |
 | --- | --- | --- | --- |
@@ -407,12 +470,12 @@ outside those graphs.
 | derive-deftly | 1.14.0 | MIT | 8ca14a71ccb997fc |
 | derive-deftly-macros | 1.14.0 | MIT | 8ca14a71ccb997fc |
 | derive_arbitrary | 1.5.0 | MIT OR Apache-2.0 | a60eea8175145316, 15656cc11a8331f2 |
-| difflib | 0.4.0 | MIT | MISSING |
+| difflib | 0.4.0 | MIT | 83330a27667f812e |
 | ed25519 | 3.0.0 | Apache-2.0 OR MIT | 78779d420019e6b4, 9aa4f92bfcde293e |
 | ed25519-dalek | 3.0.0 | BSD-3-Clause | 7a313964a6e05079 |
 | either | 1.19.0 | MIT OR Apache-2.0 | a60eea8175145316, 7576269ea71f767b |
-| enum-map | 2.7.3 | MIT OR Apache-2.0 | MISSING |
-| enum-map-derive | 0.17.0 | MIT OR Apache-2.0 | MISSING |
+| enum-map | 2.7.3 | MIT OR Apache-2.0 | b85dcd3e453d0598 |
+| enum-map-derive | 0.17.0 | MIT OR Apache-2.0 | b85dcd3e453d0598 |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT | a60eea8175145316, 7365cc8878a1d7ce |
 | equix | 0.8.1 | LGPL-3.0-only | e40081d18f17b678 |
 | evmap | 11.0.0 | MIT OR Apache-2.0 | a60eea8175145316, f7fe9b76fcfa0542 |
@@ -426,7 +489,7 @@ outside those graphs.
 | futures-copy | 0.5.1 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | generator | 0.8.11 | MIT/Apache-2.0 | 7ecb6108c3b85703, d0efb39501d05934 |
 | glob | 0.3.4 | MIT OR Apache-2.0 | a60eea8175145316, 6485b8ed310d3f03 |
-| gloo-timers | 0.3.0 | MIT OR Apache-2.0 | MISSING |
+| gloo-timers | 0.3.0 | MIT OR Apache-2.0 | a60eea8175145316, 5a6f5443ea473f13 |
 | h2 | 0.4.20 | MIT | b21623012e6c453d |
 | hashbag | 0.1.13 | MIT OR Apache-2.0 | be0118a3cb526bf5, 718304891df596a5 |
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 | a60eea8175145316, ff8f68cb076caf8c |
@@ -468,24 +531,24 @@ outside those graphs.
 | libredox | 0.1.25 | MIT | 8d073a6a80d1ef2d |
 | libsqlite3-sys | 0.38.2 | MIT | c10c1f2733754647, ea4fcb309f14a220 |
 | loom | 0.7.2 | MIT | 8ce0830173fdac60 |
-| maybenot | 2.2.2 | MIT OR Apache-2.0 | MISSING |
+| maybenot | 2.2.2 | MIT OR Apache-2.0 | 50989f0346cff0be, eac8300ebb43cbf2 |
 | memmap2 | 0.9.12 | MIT OR Apache-2.0 | 04ea4849dba9dcae, 0d25d03b5ab49576 |
 | metrics-exporter-prometheus | 0.18.3 | MIT AND Apache-2.0 | efab6bad93b11c2a |
 | metrics-util | 0.20.4 | MIT | efab6bad93b11c2a |
 | mio | 1.2.4 | MIT | 07919255c7e04793 |
 | nom | 8.0.0 | MIT | 4dbda04344456f09 |
 | normalize-line-endings | 0.3.0 | Apache-2.0 | b40930bbcf80744c |
-| objc2 | 0.6.5 | MIT | MISSING |
+| objc2 | 0.6.5 | MIT | 7f976f7e9cb2d87d, 83330a27667f812e |
 | oneshot-fused-workaround | 0.8.1 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | openssl | 0.10.81 | Apache-2.0 | f3d4287b4a21c517, c6596eb7be8581c1 |
 | openssl-macros | 0.1.1 | MIT/Apache-2.0 | c6596eb7be8581c1, ea5ab440900ab271 |
 | openssl-src | 300.6.1+3.6.3 | MIT/Apache-2.0 | a60eea8175145316, 378f5840b258e277, 7d5450cb2d142651 |
 | openssl-sys | 0.9.117 | MIT | 378f5840b258e277 |
-| opentelemetry | 0.33.1 | Apache-2.0 | MISSING |
-| opentelemetry-http | 0.33.1 | Apache-2.0 | MISSING |
-| opentelemetry-otlp | 0.33.1 | Apache-2.0 | MISSING |
-| opentelemetry-proto | 0.33.1 | Apache-2.0 | MISSING |
-| opentelemetry_sdk | 0.33.1 | Apache-2.0 | MISSING |
+| opentelemetry | 0.33.1 | Apache-2.0 | c71d239df91726fc |
+| opentelemetry-http | 0.33.1 | Apache-2.0 | c71d239df91726fc |
+| opentelemetry-otlp | 0.33.1 | Apache-2.0 | c71d239df91726fc |
+| opentelemetry-proto | 0.33.1 | Apache-2.0 | c71d239df91726fc |
+| opentelemetry_sdk | 0.33.1 | Apache-2.0 | c71d239df91726fc |
 | os_pipe | 1.2.3 | MIT | 8f71659370c5268d |
 | otlp-file-exporter | 0.2.1 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | pem | 4.0.0 | MIT | b7c76ff4466a3aeb |
@@ -573,7 +636,7 @@ outside those graphs.
 | toml_writer | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
 | toml_writer | 1.2.0+spec-1.1.0 | MIT OR Apache-2.0 | 249fdb6694467dd6, 6efb0476a1cc0850 |
 | tonic | 0.14.6 | MIT | e24a56698aa6feaf |
-| tonic-prost | 0.14.6 | MIT | MISSING |
+| tonic-prost | 0.14.6 | MIT | e24a56698aa6feaf |
 | tor-async-utils | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | tor-basic-utils | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | tor-bin-common | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
@@ -594,7 +657,7 @@ outside those graphs.
 | tor-error | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | tor-general-addr | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | tor-geoip | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
-| tor-geoip-db | 0.1.1 | MIT OR Apache-2.0 | MISSING |
+| tor-geoip-db | 0.1.1 | MIT OR Apache-2.0 | 83330a27667f812e, 34710db98fdfc0b5 |
 | tor-guardmgr | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | tor-hsclient | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | tor-hscrypto | 0.48.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
@@ -726,7 +789,7 @@ registry VCS revisions.
 | blanket | 0.3.0 | MIT | 8cfbc6fbb2b3a27d |
 | block-buffer | 0.10.4 | MIT OR Apache-2.0 | a9040321c3712d8f, d5c22aa3118d240e |
 | block-buffer | 0.12.1 | MIT OR Apache-2.0 | a9040321c3712d8f, 98181e7249d0c017 |
-| block2 | 0.6.2 | MIT | MISSING |
+| block2 | 0.6.2 | MIT | 7f976f7e9cb2d87d, 83330a27667f812e |
 | blocking | 1.6.2 | Apache-2.0 OR MIT | a60eea8175145316, 23f18e03dc49df91 |
 | bs58 | 0.5.1 | MIT/Apache-2.0 | a60eea8175145316, 42d3bf7e7d4d49d7 |
 | bstr | 1.13.0 | MIT OR Apache-2.0 | 68653aaa727a2bfa, a60eea8175145316, 6b7374c39a57e57f |
@@ -815,13 +878,13 @@ registry VCS revisions.
 | directories | 6.0.0 | MIT OR Apache-2.0 | d3174ad63e721d4c, 11955c617c19899b |
 | dirs | 6.0.0 | MIT OR Apache-2.0 | d3174ad63e721d4c, 6a2e0ade09a7d5f8 |
 | dirs-sys | 0.5.0 | MIT OR Apache-2.0 | d3174ad63e721d4c, 6a2e0ade09a7d5f8 |
-| dispatch2 | 0.3.1 | Zlib OR Apache-2.0 OR MIT | MISSING |
+| dispatch2 | 0.3.1 | Zlib OR Apache-2.0 OR MIT | 7f976f7e9cb2d87d, 83330a27667f812e |
 | displaydoc | 0.2.7 | MIT OR Apache-2.0 | a60eea8175145316, 23f18e03dc49df91 |
 | downcast-rs | 2.0.2 | MIT OR Apache-2.0 | 8173d5c29b4f956d, fb252fecf98d9af8 |
 | dunce | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 | a2010f343487d3f7 |
 | dyn-clone | 1.0.20 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
-| dynasm | 5.1.0 | MPL-2.0 | MISSING |
-| dynasmrt | 5.1.0 | MPL-2.0 | MISSING |
+| dynasm | 5.1.0 | MPL-2.0 | 4b89d4518bd135ab |
+| dynasmrt | 5.1.0 | MPL-2.0 | 4b89d4518bd135ab |
 | ecdsa | 0.16.9 | Apache-2.0 OR MIT | 78779d420019e6b4, bdebaf9156a298f8 |
 | ed25519 | 2.2.3 | Apache-2.0 OR MIT | 78779d420019e6b4, b3470648aff02beb |
 | ed25519-dalek | 2.2.0 | BSD-3-Clause | 7a313964a6e05079 |
@@ -834,7 +897,7 @@ registry VCS revisions.
 | enumset | 1.1.14 | MIT/Apache-2.0 | a60eea8175145316, c87c7f72fd595c10 |
 | enumset_derive | 0.15.0 | MIT/Apache-2.0 | a60eea8175145316, c87c7f72fd595c10 |
 | equivalent | 1.0.2 | Apache-2.0 OR MIT | a60eea8175145316, 7365cc8878a1d7ce |
-| equix | 0.7.1 | LGPL-3.0-only | MISSING |
+| equix | 0.7.1 | LGPL-3.0-only | 8ceb4b9ee5adedde, da7eabb7bafdf7d3 |
 | erased-serde | 0.4.10 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
 | errno | 0.3.14 | MIT OR Apache-2.0 | a60eea8175145316, 8764a597675778dd |
 | event-listener | 2.5.3 | Apache-2.0 OR MIT | a60eea8175145316, 23f18e03dc49df91 |
@@ -869,8 +932,8 @@ registry VCS revisions.
 | funty | 2.0.0 | MIT | f790cc576999f599 |
 | futures | 0.3.33 | MIT OR Apache-2.0 | 275c491d6d116055, 6652c868f35dfe5e |
 | futures | 0.3.34 | MIT OR Apache-2.0 | 275c491d6d116055, 6652c868f35dfe5e |
-| futures-await-test | 0.3.0 | MIT | MISSING |
-| futures-await-test-macro | 0.3.0 | MIT | MISSING |
+| futures-await-test | 0.3.0 | MIT | 8a743ea362172a7e |
+| futures-await-test-macro | 0.3.0 | MIT | 8a743ea362172a7e |
 | futures-channel | 0.3.33 | MIT OR Apache-2.0 | 275c491d6d116055, 6652c868f35dfe5e |
 | futures-channel | 0.3.34 | MIT OR Apache-2.0 | 275c491d6d116055, 6652c868f35dfe5e |
 | futures-copy | 0.4.2 | MIT OR Apache-2.0 | e40081d18f17b678 |
@@ -905,7 +968,7 @@ registry VCS revisions.
 | hashbrown | 0.16.1 | MIT OR Apache-2.0 | a60eea8175145316, ff8f68cb076caf8c |
 | hashbrown | 0.17.1 | MIT OR Apache-2.0 | a60eea8175145316, ff8f68cb076caf8c |
 | hashlink | 0.11.1 | MIT OR Apache-2.0 | c144680885b29e47, e915669a595b11a2 |
-| hashx | 0.9.1 | LGPL-3.0-only | MISSING |
+| hashx | 0.9.1 | LGPL-3.0-only | 8ceb4b9ee5adedde, da7eabb7bafdf7d3 |
 | heck | 0.5.0 | MIT OR Apache-2.0 | a60eea8175145316, 7b63ecd5f1902af1 |
 | hermit-abi | 0.5.2 | MIT OR Apache-2.0 | a60eea8175145316, 23f18e03dc49df91 |
 | hex | 0.4.3 | MIT OR Apache-2.0 | c6596eb7be8581c1, f7bdb3426d045cd5 |
@@ -960,10 +1023,10 @@ registry VCS revisions.
 | itertools | 0.14.0 | MIT OR Apache-2.0 | a60eea8175145316, 7576269ea71f767b |
 | itertools | 0.15.0 | MIT OR Apache-2.0 | a60eea8175145316, 7576269ea71f767b |
 | itoa | 1.0.18 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
-| jni | 0.22.4 | MIT OR Apache-2.0 | MISSING |
-| jni-macros | 0.22.4 | MIT OR Apache-2.0 | MISSING |
+| jni | 0.22.4 | MIT OR Apache-2.0 | fea1d5bf3dd71605 |
+| jni-macros | 0.22.4 | MIT OR Apache-2.0 | fea1d5bf3dd71605 |
 | jni-sys | 0.4.1 | MIT OR Apache-2.0 | c6596eb7be8581c1, 1d85bd754b04ceec |
-| jni-sys-macros | 0.4.1 | MIT OR Apache-2.0 | MISSING |
+| jni-sys-macros | 0.4.1 | MIT OR Apache-2.0 | c6596eb7be8581c1, 1d85bd754b04ceec |
 | jobserver | 0.1.35 | MIT OR Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
 | js-sys | 0.3.103 | MIT OR Apache-2.0 | a60eea8175145316, 378f5840b258e277 |
 | k12 | 0.3.0 | Apache-2.0 OR MIT | a9040321c3712d8f, 0b287b0c9672e85c |
@@ -1018,10 +1081,10 @@ registry VCS revisions.
 | num-traits | 0.2.19 | MIT OR Apache-2.0 | a60eea8175145316, 6485b8ed310d3f03 |
 | num_enum | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 | 62c7a1e35f564068, 0be96d891d00e0ae, 23f18e03dc49df91 |
 | num_enum_derive | 0.7.6 | BSD-3-Clause OR MIT OR Apache-2.0 | 62c7a1e35f564068, 0be96d891d00e0ae, 23f18e03dc49df91 |
-| objc2 | 0.6.4 | MIT | MISSING |
-| objc2-core-foundation | 0.3.2 | Zlib OR Apache-2.0 OR MIT | MISSING |
-| objc2-encode | 4.1.0 | MIT | MISSING |
-| objc2-io-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT | MISSING |
+| objc2 | 0.6.4 | MIT | 7f976f7e9cb2d87d, 83330a27667f812e |
+| objc2-core-foundation | 0.3.2 | Zlib OR Apache-2.0 OR MIT | 7f976f7e9cb2d87d, 83330a27667f812e |
+| objc2-encode | 4.1.0 | MIT | 7f976f7e9cb2d87d, 83330a27667f812e |
+| objc2-io-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT | 7f976f7e9cb2d87d, 83330a27667f812e |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 | a60eea8175145316, 23f18e03dc49df91 |
 | once_cell_polyfill | 1.70.2 | MIT OR Apache-2.0 | c6596eb7be8581c1, 6efb0476a1cc0850 |
 | oneshot-fused-workaround | 0.7.1 | MIT OR Apache-2.0 | e40081d18f17b678 |
@@ -1069,8 +1132,8 @@ registry VCS revisions.
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
 | pwd-grp | 1.0.2 | MIT | 46bdad5831281193 |
 | quote | 1.0.47 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
-| r-efi | 5.3.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | MISSING |
-| r-efi | 6.0.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | MISSING |
+| r-efi | 5.3.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | ff92bed461f50338 |
+| r-efi | 6.0.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later | d027e91dbc9cdbb2 |
 | radium | 0.7.0 | MIT | 13f4cc9fbc8d4a44 |
 | rand | 0.10.2 | MIT OR Apache-2.0 | 90eb64f0279b0d94, 35242e7a83f69875, 209fbbe0ad52d923 |
 | rand | 0.8.8 | MIT OR Apache-2.0 | 209fbbe0ad52d923, 35242e7a83f69875 |
@@ -1102,7 +1165,7 @@ registry VCS revisions.
 | ring | 0.17.14 | Apache-2.0 AND ISC | b3d734001a94efff, 005fc765ddc5115d, f025ccfb7dfb6bdf, a60eea8175145316, 6ee2ed6c77710de9, 9eacbcb81be66084 |
 | rlimit | 0.11.0 | MIT | c7dc98fff98de123 |
 | rsa | 0.9.10 | MIT OR Apache-2.0 | 769f80b5bcb42ed0, 30fefc3a7d6a0041 |
-| rsqlite-vfs | 0.1.1 | MIT | MISSING |
+| rsqlite-vfs | 0.1.1 | MIT | e1c1975c3474cce3 |
 | rusqlite | 0.39.0 | MIT | c10c1f2733754647 |
 | rustc_version | 0.4.1 | MIT OR Apache-2.0 | a60eea8175145316, c9a75f18b9ab2927 |
 | rusticata-macros | 4.1.0 | MIT/Apache-2.0 | a60eea8175145316, a5c61b93b6ee1d10 |
@@ -1192,7 +1255,7 @@ registry VCS revisions.
 | tap | 1.0.1 | MIT | 8b4e95f5cf0dc402 |
 | tempfile | 3.27.0 | MIT OR Apache-2.0 | a60eea8175145316, 8b427f5bc5017645 |
 | terminal_size | 0.4.4 | MIT OR Apache-2.0 | c6596eb7be8581c1, bc8dcbbd559a61b8 |
-| test-temp-dir | 0.8.1 | MIT OR Apache-2.0 | MISSING |
+| test-temp-dir | 0.8.1 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | thiserror | 1.0.69 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
 | thiserror | 2.0.20 | MIT OR Apache-2.0 | 23f18e03dc49df91, 62c7a1e35f564068 |
 | thiserror | 2.0.19 | MIT OR Apache-2.0 | 62c7a1e35f564068, 23f18e03dc49df91 |
@@ -1256,7 +1319,7 @@ registry VCS revisions.
 | tor-error | 0.47.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | tor-general-addr | 0.46.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | tor-general-addr | 0.47.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
-| tor-geoip-db | 0.1.0-pre2 | MIT OR Apache-2.0 | MISSING |
+| tor-geoip-db | 0.1.0-pre2 | MIT OR Apache-2.0 | 83330a27667f812e, a3375647e056c6db |
 | tor-guardmgr | 0.46.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | tor-guardmgr | 0.47.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | tor-hsclient | 0.46.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
@@ -1326,7 +1389,7 @@ registry VCS revisions.
 | url | 2.5.8 | MIT OR Apache-2.0 | a60eea8175145316, b38f11f6096706e6 |
 | utf8_iter | 1.0.4 | Apache-2.0 OR MIT | c30152c94a6d75e0, cfc7749b96f63bd3, 3fa4ca83dcc92378 |
 | utf8parse | 0.2.2 | Apache-2.0 OR MIT | 62c7a1e35f564068, e4c9b06fa850cb9b |
-| valuable | 0.1.1 | MIT | MISSING |
+| valuable | 0.1.1 | MIT | ed60d479b8fd1f64 |
 | vcpkg | 0.2.15 | MIT/Apache-2.0 | 3708458dee7f359a, ff7d99434986ba68 |
 | version-compare | 0.1.1 | MIT | cedfcc7ace1639ad |
 | version_check | 0.9.5 | MIT/Apache-2.0 | a60eea8175145316, b7e650f3fce5c532 |
@@ -1348,9 +1411,9 @@ registry VCS revisions.
 | web-time-compat | 0.2.1 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | web-time-compat | 0.3.0 | MIT OR Apache-2.0 | e40081d18f17b678 |
 | winapi | 0.3.9 | MIT/Apache-2.0 | b40930bbcf80744c, ce7bc3499fee93d5 |
-| winapi-i686-pc-windows-gnu | 0.4.0 | MIT/Apache-2.0 | MISSING |
+| winapi-i686-pc-windows-gnu | 0.4.0 | MIT/Apache-2.0 | 83330a27667f812e |
 | winapi-util | 0.1.11 | Unlicense OR MIT | 01c266bced4a434d, cb3c929a05e6cbc9, 7e12e5df4bae12cb |
-| winapi-x86_64-pc-windows-gnu | 0.4.0 | MIT/Apache-2.0 | MISSING |
+| winapi-x86_64-pc-windows-gnu | 0.4.0 | MIT/Apache-2.0 | 83330a27667f812e |
 | windows | 0.62.2 | MIT OR Apache-2.0 | c16f8dcf1a368b83, c2cfccb812fe4821 |
 | windows-collections | 0.3.2 | MIT OR Apache-2.0 | c16f8dcf1a368b83, c2cfccb812fe4821 |
 | windows-core | 0.62.2 | MIT OR Apache-2.0 | c16f8dcf1a368b83, c2cfccb812fe4821 |
@@ -1412,145 +1475,3 @@ registry VCS revisions.
 | zstd | 0.13.3 | MIT | 129e8edef29e9abc |
 | zstd-safe | 7.2.4 | MIT OR Apache-2.0 | a77b7cfeaf911ed4, 0d542e0c8804e39a, 129e8edef29e9abc |
 | zstd-sys | 2.0.16+zstd.1.5.7 | MIT/Apache-2.0 | a77b7cfeaf911ed4, 0d542e0c8804e39a, 48341f685c873040, 129e8edef29e9abc, f9c375a1be4a41f7, 7055266497633c90 |
-
-## Missing evidence
-
-Resolved rows with retained Text IDs have been removed from this list. The
-remaining entries include optional, build-only and other-target source records;
-this list alone does not identify components linked into a shipped binary.
-
-- arti-rpcserver 0.46.0 (source unavailable)
-- assert_cmd 2.2.2 (source unavailable)
-- async-ctrlc 1.2.0 (source unavailable)
-- async-fs 2.2.0 (source unavailable)
-- aws-lc-rs 1.17.3 (source unavailable)
-- aws-lc-sys 0.43.0 (source unavailable)
-- base16ct 1.0.0 (source unavailable)
-- bincode 1.3.3 (source unavailable)
-- block2 0.6.2 (no license text in cached crate)
-- console-api 0.9.0 (source unavailable)
-- console-subscriber 0.5.0 (source unavailable)
-- const-hex 1.19.1 (source unavailable)
-- content_inspector 0.2.4 (source unavailable)
-- critical-section 1.2.0 (source unavailable)
-- crossbeam-deque 0.8.7 (source unavailable)
-- crossbeam-epoch 0.9.20 (source unavailable)
-- difflib 0.4.0 (source unavailable)
-- dispatch2 0.3.1 (no license text in cached crate)
-- dynasm 5.1.0 (no license text in cached crate)
-- dynasmrt 5.1.0 (no license text in cached crate)
-- enum-map 2.7.3 (source unavailable)
-- enum-map-derive 0.17.0 (source unavailable)
-- equix 0.7.1 (no license text in cached crate)
-- evmap 11.0.0 (source unavailable)
-- foreign-types 0.3.2 (source unavailable)
-- foreign-types-shared 0.1.1 (source unavailable)
-- futures-await-test 0.3.0 (no license text in cached crate)
-- futures-await-test-macro 0.3.0 (no license text in cached crate)
-- generator 0.8.9 (source unavailable)
-- glob 0.3.4 (source unavailable)
-- gloo-timers 0.3.0 (source unavailable)
-- hashbag 0.1.13 (source unavailable)
-- hashx 0.9.1 (no license text in cached crate)
-- hdrhistogram 7.6.0 (source unavailable)
-- hickory-proto 0.26.1 (source unavailable)
-- hyper-timeout 0.5.2 (source unavailable)
-- jni 0.22.4 (no license text in cached crate)
-- jni-macros 0.22.4 (no license text in cached crate)
-- jni-sys-macros 0.4.1 (no license text in cached crate)
-- left-right 0.11.8 (source unavailable)
-- loom 0.7.2 (source unavailable)
-- maybenot 2.2.2 (source unavailable)
-- metrics-exporter-prometheus 0.18.3 (source unavailable)
-- metrics-util 0.20.4 (source unavailable)
-- nom 8.0.0 (source unavailable)
-- normalize-line-endings 0.3.0 (source unavailable)
-- objc2 0.6.4 (no license text in cached crate)
-- objc2-core-foundation 0.3.2 (no license text in cached crate)
-- objc2-encode 4.1.0 (no license text in cached crate)
-- objc2-io-kit 0.3.2 (no license text in cached crate)
-- openssl 0.10.81 (source unavailable)
-- openssl-macros 0.1.1 (source unavailable)
-- openssl-src 300.6.1+3.6.3 (source unavailable)
-- openssl-sys 0.9.117 (source unavailable)
-- opentelemetry 0.32.0 (source unavailable)
-- opentelemetry-appender-tracing 0.32.0 (source unavailable)
-- opentelemetry-http 0.32.0 (source unavailable)
-- opentelemetry-otlp 0.32.0 (source unavailable)
-- opentelemetry-proto 0.32.0 (source unavailable)
-- opentelemetry_sdk 0.32.1 (source unavailable)
-- os_pipe 1.2.3 (source unavailable)
-- otlp-file-exporter 0.1.0 (source unavailable)
-- portable-atomic 1.14.0 (source unavailable)
-- predicates 3.1.4 (source unavailable)
-- predicates-core 1.0.10 (source unavailable)
-- predicates-tree 1.0.13 (source unavailable)
-- proptest 1.11.0 (source unavailable)
-- prost 0.14.4 (source unavailable)
-- prost-derive 0.14.4 (source unavailable)
-- prost-types 0.14.4 (source unavailable)
-- quanta 0.12.6 (source unavailable)
-- r-efi 5.3.0 (no license text in cached crate)
-- r-efi 6.0.0 (no license text in cached crate)
-- rand_distr 0.5.1 (source unavailable)
-- rand_xorshift 0.4.0 (source unavailable)
-- rand_xoshiro 0.7.0 (source unavailable)
-- rapidhash 4.5.1 (source unavailable)
-- raw-cpuid 11.6.0 (source unavailable)
-- rayon 1.12.0 (source unavailable)
-- rayon-core 1.13.0 (source unavailable)
-- rsqlite-vfs 0.1.1 (no license text in cached crate)
-- sha256 1.6.0 (source unavailable)
-- shlex 1.3.0 (source unavailable)
-- similar 3.1.1 (source unavailable)
-- sketches-ddsketch 0.3.1 (source unavailable)
-- smol 2.0.2 (source unavailable)
-- snapbox 1.2.2 (source unavailable)
-- snapbox-macros 1.1.0 (source unavailable)
-- socket2 0.5.10 (source unavailable)
-- syslog-tracing 0.3.1 (source unavailable)
-- termtree 0.5.1 (source unavailable)
-- test-temp-dir 0.8.1 (no license text in cached crate)
-- tiny-keccak 2.0.2 (source unavailable)
-- tokio-stream 0.1.19 (source unavailable)
-- tonic 0.14.6 (source unavailable)
-- tonic-prost 0.14.6 (source unavailable)
-- tor-cert-x509 0.46.0 (source unavailable)
-- tor-geoip 0.46.0 (source unavailable)
-- tor-geoip-db 0.1.0-pre2 (no license text in cached crate)
-- tor-hsrproxy 0.46.0 (source unavailable)
-- tor-ptmgr 0.46.0 (source unavailable)
-- tor-relay-crypto 0.46.0 (source unavailable)
-- tor-rpc-connect 0.46.0 (source unavailable)
-- tor-rpcbase 0.46.0 (source unavailable)
-- tracing-journald 0.3.2 (source unavailable)
-- tracing-opentelemetry 0.33.0 (source unavailable)
-- trycmd 1.2.1 (source unavailable)
-- typetag 0.2.23 (source unavailable)
-- typetag-impl 0.2.23 (source unavailable)
-- unarray 0.1.4 (source unavailable)
-- valuable 0.1.1 (no license text in cached crate)
-- value-bag 1.13.2 (source unavailable)
-- wait-timeout 0.2.1 (source unavailable)
-- wasm-bindgen-futures 0.4.76 (source unavailable)
-- web-sys 0.3.103 (source unavailable)
-- winapi-i686-pc-windows-gnu 0.4.0 (no license text in cached crate)
-- winapi-x86_64-pc-windows-gnu 0.4.0 (no license text in cached crate)
-- windows-sys 0.45.0 (source unavailable)
-- windows-targets 0.42.2 (source unavailable)
-- windows_aarch64_gnullvm 0.42.2 (source unavailable)
-- windows_aarch64_msvc 0.42.2 (source unavailable)
-- windows_i686_gnu 0.42.2 (source unavailable)
-- windows_i686_msvc 0.42.2 (source unavailable)
-- windows_x86_64_gnu 0.42.2 (source unavailable)
-- windows_x86_64_gnullvm 0.42.2 (source unavailable)
-- windows_x86_64_msvc 0.42.2 (source unavailable)
-- zerocopy-derive 0.8.55 (source unavailable)
-
-Missing texts or source records must be resolved against the exact upstream
-revision before distributing a binary containing those components. This inventory
-does not certify existing binaries or replace target-specific distribution review.
-
-Additional verified upstream MIT text: [arti, exact source revision](https://gitlab.torproject.org/tpo/core/arti/-/raw/a71097fdf7b141b56d1eb3709628ee38d232c9d1/LICENSE-MIT).
-Matched using registry `.cargo_vcs_info.json`; the remaining records listed above
-remain open for any future build that incorporates them.

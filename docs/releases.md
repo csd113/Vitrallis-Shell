@@ -15,7 +15,8 @@ bundle under the exact historical filename, then seal its generation
 digest into the installer. Only this digest field is normalized when
 computing the pin. Verify both bundles, helper sidecars and the complete
 Settings flow in isolation before publishing the single reviewed draft.
-Review the [frozen assistant advisories](dependencies.md#frozen-x11-assistant)
+Review the [assistant lockfile patch](dependencies.md#frozen-x11-assistant),
+[remaining advisories](dependencies.md#advisory-review)
 and [license inventory](dependency-licenses.md) before approving distribution.
 
 The shipped 1.0.6 updater picks the newest stable tag first, then probes

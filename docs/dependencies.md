@@ -134,13 +134,19 @@ built Wayland payload. Its own dependency set stays separate. Before a
 subsequent tag, review the assistant inputs for the new version and repeat
 the 1.0.6 Settings test. A version mismatch must fail packaging.
 
-**Publication review required.** Both frozen locks contain yanked serde,
-serde_core and serde_derive 1.0.229. Both also contain serde_json 1.0.154,
-flagged by [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html),
+Before building the X11 assistant and Arti, the release workflow applies
+[the Serde lockfile patch](../scripts/bridge-serde.patch) to both checkpoint
+locks. It changes only serde, serde_core and serde_derive to 1.0.230 and
+serde_json to 1.0.157, retaining the approved source, versions of all other
+crates and feature sets. A patch conflict or an inconsistent lock stops the
+build. Audit the **patched** locks, including the separate companion lock.
+
+The patch removes the yanked Serde releases and addresses
+[RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html),
 [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html)
 and [RUSTSEC-2026-0659](https://rustsec.org/advisories/RUSTSEC-2026-0659.html).
-The frozen Arti lock has the two additional vulnerabilities described below.
-Review a separate targeted update for the assistant before distribution.
+The X11 workspace passed the audit. Both Arti locks still have the two
+vulnerabilities and maintenance warnings below.
 
 ### Advisory review
 
