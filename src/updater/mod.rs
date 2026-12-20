@@ -434,20 +434,7 @@ fn check(
         let complete = values.len() < 100;
         releases.extend(values);
         if complete {
-            let (latest, version) = release::latest(&releases, &current)?;
-            if version.cmp_precedence(&current).is_le() {
-                return Ok(State::Current);
-            }
-            let available = version.to_string();
-            return target()
-                .and_then(|selected_target| {
-                    let name = selected_target.artifact();
-                    if release::requires_installer(latest, &name)? {
-                        return Ok(State::InstallerRequired(version));
-                    }
-                    release::select(latest, version, name).map(State::Available)
-                })
-                .map_err(|error| format!("Version {available} available; {error}"));
+            return release::compatible(&releases, &current, target);
         }
     }
     Err("Too many release pages; cannot determine the newest version safely".into())

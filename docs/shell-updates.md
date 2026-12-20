@@ -5,7 +5,12 @@ Open **System Settings → Software Updates → Check for Updates**. The Updates
 only the official `csd113/Vitrallis-Shell` GitHub releases API. Beta and other
 prerelease builds receive newer published prereleases as well as stable releases.
 Stable builds receive stable releases. Drafts are always excluded. The highest
-eligible semantic version wins regardless of publication order: beta.10 is newer
+newer version with an exact compatible artifact wins regardless of publication
+order. A release without that contract can be skipped to reach a required
+intermediate update. Relaunch and check again after that step. A matching
+artifact with invalid metadata, a bad digest or a failed program probe stops
+the update. If only a different ARM contract is available, Settings directs
+you to the installer. For version comparisons, beta.10 is newer
 than beta.2, and a stable 0.1.0 is newer than 0.1.0-beta.10. Equal versions,
 downgrades, and changes only to build metadata are not installed.
 No eligible published release, inaccessible/private releases, malformed metadata,
@@ -45,7 +50,12 @@ catalogs, preferences, session scripts or system packages.
 
 ## Platform and installation contract
 
-The build script records Cargo's exact target triple. The Linux adapter recognizes
+The build script records Cargo's exact target triple. It reads the versioned
+desktop and Wayland ABI suffixes from `bootstrap.py` and the Arti minimum,
+usage prefix and option from `install-session.py`. The packager uses those
+same declarations. Only stable versions in the minimum's major series with
+the required proxy interface are compatible. The source archive version and
+digest in `scripts/build-arti.sh` pin the release build independently. The Linux adapter recognizes
 `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` and
 `armv7-unknown-linux-gnueabihf`. Releases use the ABI baseline **glibc 2.36** and
 **SDL2 2.26.5**. A device must have a matching artifact; other targets, C libraries,

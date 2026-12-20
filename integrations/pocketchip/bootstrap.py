@@ -17,7 +17,13 @@ import tempfile
 REPOSITORY = 'csd113/Vitrallis-Shell'
 API = 'https://api.github.com/repos/' + REPOSITORY + '/releases'
 DOWNLOAD = 'https://github.com/' + REPOSITORY + '/releases/download/'
-BUNDLE = 'vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-wayland-v2.vtrbundle'
+# Public release contracts. build.rs reads these literals for the installed
+# updater. An incompatible inventory or session must get a different suffix.
+BUNDLE_ABI = 'glibc2.36-v2'
+WAYLAND_ABI = 'glibc2.36-wayland-v2'
+ARM_PREFIX = 'vitrallis-armv7-unknown-linux-gnueabihf-'
+BUNDLE = ARM_PREFIX + WAYLAND_ABI + '.vtrbundle'
+HANDOFF_BUNDLE = ARM_PREFIX + BUNDLE_ABI + '.vtrbundle'
 HELPERS = ('install-session.py', 'uninstall.py', 'vitrallis-session.py', 'platform-setup.py', 'media-setup.py')
 MAX_BUNDLE = 384 * 1024 * 1024 + 256
 VERSION = re.compile(r'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?')
@@ -207,7 +213,7 @@ def handoff_pin(directory, generation=None, platform_payload=None):
 
 def finish_upgrade(directory, release, pin, prepare):
     import importlib.util
-    name = BUNDLE.replace('-wayland-v2', '-v2')
+    name = HANDOFF_BUNDLE
     assets = [a for a in release['assets'] if a.get('name') == name]
     if (len(assets) != 1 or assets[0].get('state') != 'uploaded'
             or assets[0].get('browser_download_url') != DOWNLOAD + release['tag_name'] + '/' + name

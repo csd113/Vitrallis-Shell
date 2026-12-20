@@ -136,18 +136,28 @@ def bounded_probe(executable, *args):
         return output.read(4097).decode('ascii')
 
 
+# Runtime compatibility is independent of the publisher archive pin.
+# The packager imports these checks. build.rs consumes the same literals.
+ARTI_MINIMUM = '2.7.0'
+ARTI_USAGE = 'Usage: arti proxy'
+ARTI_OPTION = '--config'
+
+
 def supported_arti(text):
     line = text.split('\n', 1)[0].rstrip('\r')
     if len(line) > 85:
         return False
-    match = re.fullmatch(r'Arti 2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?', line)
-    return (match is not None and 7 <= int(match.group(1)) < 2**64
-            and int(match.group(2)) < 2**64)
+    match = re.fullmatch(r'Arti (0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?', line)
+    if not match:
+        return False
+    version = tuple(map(int, match.groups()))
+    minimum = tuple(map(int, ARTI_MINIMUM.split('.')))
+    return max(version) < 2**64 and version[0] == minimum[0] and version >= minimum
 
 
 def arti_proxy_help(text):
-    return (any(line.startswith('Usage: arti proxy ') for line in text.splitlines())
-            and '--config' in text.split())
+    return (any(line.startswith(ARTI_USAGE + ' ') for line in text.splitlines())
+            and ARTI_OPTION in text.split())
 
 
 def verify_versions(generation, expected=None):

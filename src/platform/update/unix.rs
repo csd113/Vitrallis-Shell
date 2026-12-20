@@ -336,7 +336,11 @@ fn version_matches(name: &str, version: &semver::Version, output: &str) -> bool 
             .filter(|value| value.len() <= 80)
             .and_then(|value| semver::Version::parse(value).ok())
             .is_some_and(|companion| {
-                companion.major == 2 && companion.minor >= 7 && companion.pre.is_empty()
+                semver::Version::parse(env!("ARTI_MINIMUM")).is_ok_and(|minimum| {
+                    companion.major == minimum.major
+                        && companion.pre.is_empty()
+                        && companion.cmp_precedence(&minimum).is_ge()
+                })
             })
     } else {
         output.trim() == format!("{name} {version}")
@@ -344,8 +348,10 @@ fn version_matches(name: &str, version: &semver::Version, output: &str) -> bool 
 }
 fn arti_proxy_help(help: &str) -> bool {
     help.lines()
-        .any(|line| line.starts_with("Usage: arti proxy "))
-        && help.split_ascii_whitespace().any(|word| word == "--config")
+        .any(|line| line.starts_with(concat!(env!("ARTI_USAGE"), " ")))
+        && help
+            .split_ascii_whitespace()
+            .any(|word| word == env!("ARTI_OPTION"))
 }
 // std OpenOptions has no no-follow flag; this existing libc constant is provided
 // by the shared native helper so the shell keeps its unsafe-code prohibition.

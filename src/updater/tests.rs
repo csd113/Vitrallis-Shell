@@ -181,6 +181,22 @@ fn armhf_beta_selects_the_standard_arm_artifact_and_verifies_download()
     *migration
         .pointer_mut("/assets/0/browser_download_url")
         .ok_or("Missing URL")? = url.replace("-wayland-v2", "-wayland-v3").into();
+    let mut next = migration.clone();
+    *next.get_mut("tag_name").ok_or("Missing tag")? = "v0.1.0-beta.3".into();
+    *next
+        .pointer_mut("/assets/0/browser_download_url")
+        .ok_or("Missing URL")? = url
+        .replace("-wayland-v2", "-wayland-v3")
+        .replace("beta.2", "beta.3")
+        .into();
+    let hop = check(&mock(&[next.clone(), value.clone()])?, "0.1.0-beta.1", arm)?;
+    assert!(
+        matches!(hop, State::Available(ref selected) if selected.version.to_string() == "0.1.0-beta.2")
+    );
+    assert!(matches!(
+        check(&mock(&[next, value.clone()])?, "0.1.0-beta.2", arm)?,
+        State::InstallerRequired(_)
+    ));
     let listing = mock(&[migration])?;
     let notice = check(&listing, "0.1.0-beta.1", arm)?;
     assert!(matches!(notice, State::InstallerRequired(_)));

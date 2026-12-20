@@ -26,14 +26,14 @@ impl Release {
     }
 }
 
-pub(super) fn latest<'a>(
+fn eligible<'a>(
     releases: &'a [Value],
     current: &Version,
-) -> Result<(&'a Value, Version), String> {
+) -> Result<Vec<(&'a Value, Version)>, String> {
     // Prerelease builds follow published previews through to a stable release.
     // Stable installations keep their existing stable-only update policy.
     let previews = !current.pre.is_empty();
-    let mut latest: Option<(&Value, Version)> = None;
+    let mut candidates = Vec::new();
     for release in releases {
         let draft = flag(release, "draft")?;
         let prerelease = flag(release, "prerelease")?;
@@ -49,35 +49,68 @@ pub(super) fn latest<'a>(
         if !version.pre.is_empty() && !previews {
             continue;
         }
-        if latest
-            .as_ref()
-            .is_none_or(|(_, old)| version.cmp_precedence(old).is_gt())
-        {
-            latest = Some((release, version));
-        }
+        candidates.push((release, version));
     }
-    latest.ok_or_else(|| {
-        if previews {
+    if candidates.is_empty() {
+        return Err(if previews {
             "No shell release is published yet"
         } else {
             "No stable shell release is published yet"
         }
-        .into()
-    })
+        .into());
+    }
+    candidates.sort_by(|(_, a), (_, b)| b.cmp_precedence(a));
+    Ok(candidates)
+}
+
+/// A release carrying the installed contract can be an intermediate
+/// migration build. Only absence permits looking further down the list.
+/// Never mask an invalid matching asset by selecting an older download.
+pub(super) fn compatible(
+    releases: &[Value],
+    current: &Version,
+    target: impl FnOnce() -> Result<crate::platform::update::Target, String>,
+) -> Result<super::State, String> {
+    let mut newer = eligible(releases, current)?
+        .into_iter()
+        .take_while(|(_, version)| version.cmp_precedence(current).is_gt())
+        .peekable();
+    let Some((_, latest)) = newer.peek() else {
+        return Ok(super::State::Current);
+    };
+    let available = latest.to_string();
+    let name = target()
+        .map_err(|error| format!("Version {available} available; {error}"))?
+        .artifact();
+    let mut migration = None;
+    for (release, version) in newer {
+        let assets = release["assets"]
+            .as_array()
+            .ok_or("Release assets are missing")?;
+        if assets
+            .iter()
+            .any(|item| item["name"].as_str() == Some(&name))
+        {
+            return select(release, version.clone(), name)
+                .map(super::State::Available)
+                .map_err(|error| format!("Version {version}: {error}"));
+        }
+        if migration.is_none() && requires_installer(release, assets, &name)? {
+            migration = Some(version);
+        }
+    }
+    migration
+        .map(super::State::InstallerRequired)
+        .ok_or_else(|| {
+            format!("Version {available} available; no compatible shell build for this platform")
+        })
 }
 
 /// A different session contract needs system setup. Never use its bundle as
 /// a substitute, or hide a broken matching asset behind an installer notice.
-pub(super) fn requires_installer(release: &Value, name: &str) -> Result<bool, String> {
+fn requires_installer(release: &Value, assets: &[Value], name: &str) -> Result<bool, String> {
     const ARM: &str = "vitrallis-armv7-unknown-linux-gnueabihf-";
-    let assets = release["assets"]
-        .as_array()
-        .ok_or("Release assets are missing")?;
-    if !name.starts_with(ARM)
-        || assets
-            .iter()
-            .any(|item| item["name"].as_str() == Some(name))
-    {
+    if !name.starts_with(ARM) {
         return Ok(false);
     }
     let tag = field(release, "tag_name")?;

@@ -140,8 +140,9 @@ def package(directory, target, output, tag, runner=None):
         raise ValueError('Output directory already exists; refusing to overwrite release artifacts')
     notices = release_notices()
     entries = inventory(directory, target, version, runner)
-    session = '-wayland' if target == 'armv7-unknown-linux-gnueabihf' else ''
-    name = 'vitrallis-' + target + '-glibc2.36' + session + '-v2.vtrbundle'
+    contract = handoff_contract()
+    name = (contract.BUNDLE if target == 'armv7-unknown-linux-gnueabihf' else
+            'vitrallis-' + target + '-' + contract.BUNDLE_ABI + '.vtrbundle')
     output = output.absolute()
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.vitrallis-release-', dir=output.parent) as temporary:
@@ -212,7 +213,7 @@ def package_handoff(directory, target, output, tag, runner, wayland):
     with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
         stage = Path(temporary) / 'release'
         shutil.copytree(wayland, stage)
-        name = contract.BUNDLE.replace('-wayland-v2', '-v2')
+        name = contract.HANDOFF_BUNDLE
         write_bundle(stage, name, entries[:-1])
         generation = 'generations/' + (stage / (name + '.sha256')).read_text().split()[0]
         installer = stage / 'install-session.py'
