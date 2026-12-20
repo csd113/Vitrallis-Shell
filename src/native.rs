@@ -13,6 +13,13 @@ pub fn integrate(catalog: &mut Catalog) -> Result<(), String> {
         .parent()
         .ok_or("Cannot locate bundled applications")?;
     let apps = entries(parent);
+    if crate::platform::wayland_session()
+        && let Some(terminal) = apps.iter().find(|app| app.id == "io.vitrallis.terminal")
+    {
+        for app in &mut catalog.apps {
+            use_bundled_wifi_terminal(app, terminal);
+        }
+    }
     // Native IDs are reserved. A separately installed package cannot impersonate one.
     catalog
         .apps
@@ -20,6 +27,26 @@ pub fn integrate(catalog: &mut Catalog) -> Result<(), String> {
     drop(catalog.apps.splice(0..0, apps));
     Ok(())
 }
+
+fn use_bundled_wifi_terminal(app: &mut AppEntry, terminal: &AppEntry) {
+    const NMTUI: &str = "/usr/bin/nmtui";
+    // Only replace PocketHome's stock Wi-Fi command. Keep its separate process
+    // identity so opening networks never reuses the user's Terminal inbox.
+    if app.source == AppSource::PocketHome
+        && app.is_system_settings()
+        && app.manifest.runtime.is_none()
+        && app.manifest.entry == Path::new("/usr/bin/lxterminal")
+        && app.manifest.args == ["-e", "nmtui"]
+    {
+        app.manifest.entry.clone_from(&terminal.manifest.entry);
+        app.manifest.args = vec!["--command".into(), NMTUI.into()];
+        app.unavailable = terminal.unavailable.clone().or_else(|| {
+            (!crate::discovery::executable::is_executable(Path::new(NMTUI)))
+                .then(|| "NetworkManager text interface unavailable".into())
+        });
+    }
+}
+
 fn entries(directory: &Path) -> Vec<AppEntry> {
     APPLICATIONS
         .iter()

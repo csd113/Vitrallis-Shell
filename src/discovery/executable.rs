@@ -3,14 +3,14 @@ use std::path::{Path, PathBuf};
 
 pub fn resolve(program: &str, cwd: &Path, search: &[PathBuf]) -> Option<PathBuf> {
     if program.contains('/') {
-        return Some(cwd.join(program)).filter(|p| executable(p));
+        return Some(cwd.join(program)).filter(|p| is_executable(p));
     }
     search
         .iter()
         .map(|p| cwd.join(p).join(program))
-        .find(|p| executable(p))
+        .find(|p| is_executable(p))
 }
-fn executable(path: &Path) -> bool {
+pub fn is_executable(path: &Path) -> bool {
     let Ok(metadata) = path.metadata() else {
         return false;
     };
