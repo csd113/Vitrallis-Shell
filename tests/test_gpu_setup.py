@@ -143,6 +143,50 @@ class Trees(unittest.TestCase):
             self.assertEqual((instance / 'trace_clock').read_text(), 'mono')
 
 
+class BluetoothSetup(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.unit = Path(directory.name) / m.BLUETOOTH_SERVICE.name
+        self.link = self.unit.parent / 'multi-user.target.wants' / self.unit.name
+        self.addCleanup(patch.stopall)
+        patch.object(m, 'BLUETOOTH_SERVICE', self.unit).start()
+        patch.object(m, 'safe').start()
+        self.commands = patch.object(m, 'systemctl', side_effect=self.systemctl).start()
+
+    def systemctl(self, *args):
+        if args == ('daemon-reload',):
+            return ''
+        if args == ('is-enabled', self.unit.name):
+            return 'enabled' if self.link.is_symlink() else 'disabled'
+        self.assertEqual(args, ('show', args[1], '--value', self.unit.name))
+        return {'--property=DropInPaths': '', '--property=LoadState': 'not-found',
+                '--property=FragmentPath': str(self.unit)}[args[1]]
+
+    def test_enable_once_without_starting_or_overwriting_customizations(self):
+        m.install_bluetooth()
+        self.assertEqual(self.link.resolve(strict=True), self.unit)
+        self.assertEqual(self.unit.read_bytes(), m.BLUETOOTH_UNIT)
+        self.commands.reset_mock()
+        m.install_bluetooth()
+        self.assertTrue(all(call.args[0] == 'show' for call in self.commands.call_args_list))
+        self.unit.write_bytes(b'custom')
+        with self.assertRaisesRegex(ValueError, 'custom'):
+            m.install_bluetooth()
+        self.assertEqual(self.link.read_bytes(), b'custom')
+
+    def test_failed_reload_removes_only_new_files(self):
+        for existing in (False, True):
+            if existing:
+                self.unit.write_bytes(m.BLUETOOTH_UNIT)
+            with patch.object(m, 'systemctl', side_effect=[
+                    '', str(self.unit) if existing else 'not-found', OSError('reload'), '']):
+                with self.assertRaisesRegex(OSError, 'reload'):
+                    m.install_bluetooth()
+            self.assertFalse(self.link.is_symlink())
+            self.assertEqual(self.unit.exists(), existing)
+
+
 class PlatformPreflight(unittest.TestCase):
     def setUp(self):
         self.addCleanup(patch.stopall)
@@ -154,6 +198,7 @@ class PlatformPreflight(unittest.TestCase):
         patch.object(m.Path, 'rglob', return_value=[]).start()
         patch.object(m.os, 'access', return_value=True).start()
         patch.object(m, 'private_group').start()
+        self.bluetooth = patch.object(m, 'check_bluetooth').start()
         patch.object(m, 'safe').start()
         patch.object(m, 'read_file', return_value=b'fixture-tree').start()
         self.transform = patch.object(m, 'patched', return_value=b'checked-tree').start()
@@ -169,6 +214,7 @@ class PlatformPreflight(unittest.TestCase):
             m.main()
         session.assert_called_once_with('chip')
         battery.assert_called_once_with()
+        self.bluetooth.assert_called_once_with()
         self.assertEqual(self.transform.call_count, 2)
         write.assert_not_called()
         update.assert_not_called()

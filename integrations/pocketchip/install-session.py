@@ -295,7 +295,7 @@ with tempfile.TemporaryDirectory(dir='/run') as private:
 
 
 def provision_verified(payload):
-    print('Setting up system services. Keep power connected.')
+    print('Setting up system services, including Bluetooth recovery at boot. Keep power connected.')
     subprocess.run(['/usr/bin/sudo', '-n', '--', '/usr/bin/python3', '-I', '-c',
                     PROVISION, hashlib.sha256(payload).hexdigest()], input=payload, check=True)
 
@@ -357,7 +357,7 @@ def setup_platform(source):
     # The privileged helper repeats these checks under its lock before mutation.
     subprocess.run([sys.executable, '-I', str(source / 'platform-setup.py'),
                     '--check-user', username], check=True, timeout=90)
-    print('Configuring PocketCHIP GPU support, scoped backlight access and '
+    print('Configuring PocketCHIP GPU support, Bluetooth recovery at boot, scoped backlight access and '
           'system battery warnings and emergency poweroff. '
           'The system may request your administrator password.', flush=True)
     subprocess.run(['/usr/bin/sudo', '--', '/usr/bin/python3', '-I',

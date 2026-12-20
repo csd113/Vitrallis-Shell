@@ -62,9 +62,12 @@ is suppressed while Applying. A failed or mismatched readback never reports Save
 The shell does not force radios on at startup or maintain another radio preference;
 OS service policy determines persistence. Turning a radio off disconnects its links.
 The switches have automated mock/input/render coverage. Wi-Fi off/on and
-connection readback were exercised on the Debian 13 certification device. That
-image has no Bluetooth controller; Bluetooth hardware acceptance remains
-unavailable. See the [current certification record](../../release-certification-2026-10-02.md).
+connection readback were exercised on the Debian 13 certification device.
+The [earlier certification run](../../release-certification-2026-10-02.md)
+found no Bluetooth controller. With [boot recovery](../pocketchip.md#bluetooth-at-boot)
+enabled on Debian 13.7, the RTL8723BS registered as `hci0` after reboot,
+BlueZ reported it powered and discovery worked. This check did not exercise
+the Settings switch or pairing.
 
 ## Persistence, permissions and recovery
 

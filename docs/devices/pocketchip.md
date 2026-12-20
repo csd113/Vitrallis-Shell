@@ -107,7 +107,7 @@ done
 vitrallis_tmp=$(mktemp -d /tmp/vitrallis-setup.XXXXXXXX)
 trap 'rm -rf "$vitrallis_tmp"' 0
 trap 'exit 130' 1 2 15
-vitrallis_packages='curl ca-certificates python3 libsdl2-2.0-0 libdbus-1-3 libseat1 libinput10 libudev1 libegl1 libegl-mesa0 libgbm1 libdrm2 libgles2 libgl1-mesa-dri libwayland-client0 libwayland-egl1 libwayland-cursor0 libxkbcommon0 xkb-data device-tree-compiler python3-venv python3-packaging bubblewrap'
+vitrallis_packages='curl ca-certificates python3 libsdl2-2.0-0 libdbus-1-3 bluez libseat1 libinput10 libudev1 libegl1 libegl-mesa0 libgbm1 libdrm2 libgles2 libgl1-mesa-dri libwayland-client0 libwayland-egl1 libwayland-cursor0 libxkbcommon0 xkb-data device-tree-compiler python3-venv python3-packaging bubblewrap'
 vitrallis_missing=''
 for vitrallis_package in $vitrallis_packages; do
     if [ "$(dpkg-query -W -f='${Status}' "$vitrallis_package" 2>/dev/null || :)" != 'install ok installed' ]; then
@@ -204,6 +204,22 @@ The source template lacks the release-specific battery checksums.
 ```sh
 python3 /path/to/release/install-session.py /path/to/release/vitrallis-armv7-unknown-linux-gnueabihf-glibc2.36-wayland-v2.vtrbundle
 ```
+
+## Bluetooth at boot
+
+Fresh installs and the Settings upgrade from 1.0.6 include BlueZ and enable
+`/etc/systemd/system/pocketchip-bluetooth-init.service` for the next boot.
+The service waits for the PocketCHIP RTL8723BS UART driver and gives the
+controller five seconds to register. If it is still missing, the service
+pulses the dedicated Bluetooth reset line (PB4) once for 200 ms and releases
+it. It leaves Wi-Fi and shared power rails alone. It skips the reset when
+the controller is present or the device tree assigns reset or enable control
+to the driver.
+
+To check the result, run `journalctl -b -u pocketchip-bluetooth-init.service`
+and `bluetoothctl show`. Normal uninstall retains this system service.
+To disable recovery on future boots, run
+`sudo systemctl disable pocketchip-bluetooth-init.service`.
 
 ## Battery protection
 

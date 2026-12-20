@@ -32,6 +32,7 @@ INSTANCE = TRACE / 'instances/vitrallis-gpu'
 READER = Path('/run/vitrallis-gpu/trace_pipe')
 TRACE_SERVICE = Path('/etc/systemd/system/vitrallis-gpu-trace.service')
 STATUS_SERVICE = Path('/etc/systemd/system/vitrallis-gpu-status.service')
+BLUETOOTH_SERVICE = Path('/etc/systemd/system/pocketchip-bluetooth-init.service')
 HOOK = Path('/etc/kernel/postinst.d/zz-fd-vitrallis-gpu')
 OVERLAY = b'''/dts-v1/;
 /plugin/;
@@ -77,6 +78,53 @@ ExecStart=/usr/bin/python3 -I /usr/libexec/vitrallis-pocketchip-gpu.py --refresh
 [Install]
 WantedBy=multi-user.target
 '''.encode()
+BLUETOOTH_UNIT = rb"""[Unit]
+Description=Initialize PocketCHIP RTL8723BS Bluetooth if UART startup stalls
+After=systemd-modules-load.service
+ConditionPathExists=/sys/firmware/devicetree/base/soc/serial@1c28c00/bluetooth
+ConditionPathExists=!/sys/firmware/devicetree/base/soc/serial@1c28c00/bluetooth/enable-gpios
+ConditionPathExists=!/sys/firmware/devicetree/base/soc/serial@1c28c00/bluetooth/reset-gpios
+
+[Service]
+Type=exec
+RemainAfterExit=yes
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ExecCondition=/usr/bin/grep -azqx nextthing,pocketchip /proc/device-tree/compatible
+# C.H.I.P. schematic sheets 3 and 6: PB4 is BT-RST-N with a pull-up.
+# Never toggle PC19 (Wi-Fi) or the shared regulators.
+ExecStart=:/bin/sh -ec ' \
+    dev=/sys/bus/serial/devices/serial0-0; \
+    ready() { for hci in "$dev"/bluetooth/hci*; do if test -d "$hci"; then return 0; fi; done; return 1; }; \
+    for i in $(seq 1 60); do test -L "$dev/driver" && break; sleep 1; done; \
+    test "$(readlink -f "$dev/driver")" = /sys/bus/serial/drivers/hci_uart_h5; \
+    grep -qx "OF_FULLNAME=/soc/serial@1c28c00/bluetooth" "$dev/uevent"; \
+    grep -qx "OF_COMPATIBLE_0=realtek,rtl8723bs-bt" "$dev/uevent"; \
+    for i in 1 2 3 4 5; do ready && exit 0; sleep 1; done; \
+    cd /sys/class/gpio; \
+    test "$(cat gpiochip0/label)" = 1c20800.pinctrl; \
+    test "$(cat gpiochip0/base)" = 0; \
+    test ! -e gpio36; \
+    ready && exit 0; \
+    echo 36 > export; \
+    trap "echo 36 > unexport" EXIT; \
+    test "$(cat gpio36/direction)" = in; \
+    test "$(cat gpio36/active_low)" = 0; \
+    test "$(cat gpio36/value)" = 1; \
+    ready && exit 0; \
+    trap "echo in > gpio36/direction; echo 36 > unexport" EXIT; \
+    echo low > gpio36/direction; \
+    sleep 0.2; \
+    echo in > gpio36/direction; \
+    echo 36 > unexport; \
+    trap - EXIT; \
+    echo "Released Bluetooth reset on PB4"; \
+    for i in $(seq 1 12); do ready && exit 0; sleep 1; done; \
+    echo "Bluetooth controller did not register" >&2; exit 1'
+[Install]
+WantedBy=multi-user.target
+"""
 KERNEL_HOOK = b'''#!/bin/sh
 # Runs before zz-flash-kernel; its copied DTB retains this kernel's board data.
 set -eu
@@ -742,6 +790,55 @@ def session_config(username, enable=None):
         raise
 
 
+def check_bluetooth():
+    """Leave custom units, masks and administrator overrides intact."""
+    unit = BLUETOOTH_SERVICE
+    safe(unit, regular=True)
+    if systemctl('show', '--property=DropInPaths', '--value', unit.name):
+        raise ValueError('Review Bluetooth initialization service overrides before setup')
+    if unit.exists():
+        if (read_file(unit) != BLUETOOTH_UNIT
+                or systemctl('show', '--property=FragmentPath', '--value', unit.name) != str(unit)):
+            raise ValueError('Refusing to replace custom Bluetooth initialization service')
+    elif systemctl('show', '--property=LoadState', '--value', unit.name) != 'not-found':
+        raise ValueError('Conflicting Bluetooth initialization service')
+    link = unit.parent / 'multi-user.target.wants' / unit.name
+    safe(link.parent)
+    if link.is_symlink():
+        if not unit.exists() or link.resolve(strict=True) != unit:
+            raise ValueError('Unexpected Bluetooth initialization service link')
+    elif link.exists():
+        raise ValueError('Bluetooth initialization service link is occupied')
+    return link
+
+
+def install_bluetooth():
+    # Enable for the next boot only. Never reset a radio during installation.
+    unit = BLUETOOTH_SERVICE
+    link = check_bluetooth()
+    if link.is_symlink():
+        return
+    created = not unit.exists()
+    linked = False
+    try:
+        if created:
+            atomic(unit, BLUETOOTH_UNIT)
+        link.parent.mkdir(mode=0o755, exist_ok=True)
+        link.symlink_to(unit)
+        linked = True
+        systemctl('daemon-reload')
+        check_bluetooth()
+        if systemctl('is-enabled', unit.name) != 'enabled':
+            raise ValueError('Bluetooth initialization service was not enabled')
+    except (OSError, ValueError, subprocess.SubprocessError):
+        if linked:
+            link.unlink()
+        if created and unit.exists() and read_file(unit) == BLUETOOTH_UNIT:
+            unit.unlink()
+        systemctl('daemon-reload')
+        raise
+
+
 def preflight(username):
     """Validate the supported board and boot trees without changing the device."""
     user = pwd.getpwnam(username)
@@ -758,6 +855,7 @@ def preflight(username):
                  '/usr/bin/udevadm', '/usr/bin/chgrp', '/usr/bin/chmod'):
         if not os.access(path, os.X_OK): raise ValueError('Missing prerequisite: ' + path)
     private_group(user)
+    check_bluetooth()
     for path in (HELPER, TRACE_SERVICE, STATUS_SERVICE, HOOK, STATE / 'user.json'):
         safe(path, regular=True)
     paths = [dtb_path(version), dtb_path(version, boot=True)]
@@ -778,6 +876,7 @@ def install(username):
     run(['/usr/bin/systemctl', 'daemon-reload'])
     run(['/usr/bin/systemctl', 'enable', STATUS_SERVICE.name])
     save_status()
+    install_bluetooth()
 
 
 def verify():
