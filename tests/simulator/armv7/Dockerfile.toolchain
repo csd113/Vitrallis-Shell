@@ -4,8 +4,8 @@
 # ARM binaries but never executes the target platform's GUI stack itself.
 # Bootstrap from the published Debian 12 image; install the exact release compiler.
 FROM rust:1.100.0-bookworm
-RUN rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy \
-    && rustup default 1.100.1
+RUN rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy \
+    && rustup default 1.101.0
 RUN dpkg --add-architecture armhf \
     && apt-get update \
     && apt-get install -y --no-install-recommends \

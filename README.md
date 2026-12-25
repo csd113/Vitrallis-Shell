@@ -174,7 +174,7 @@ Start with the [documentation index](docs/README.md),
 Report bugs and suggestions through the [issue forms](https://github.com/csd113/Vitrallis-Shell/issues/new/choose);
 use [SECURITY.md](SECURITY.md) for security concerns.
 
-Host development requires the pinned Rust 1.100.1 toolchain, SDL2 development
+Host development requires the pinned Rust 1.101.0 toolchain, SDL2 development
 libraries and pkg-config. Linux builds also require ALSA and D-Bus development libraries. CI also validates latest stable. See
 [contributor setup](CONTRIBUTING.md) and [compiler policy](docs/dependencies.md).
 Build the workspace so the three native apps are available beside the shell:

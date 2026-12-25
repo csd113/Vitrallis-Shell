@@ -59,7 +59,7 @@ Arti 2.7.0 and the [three dependency advisories reported in 1.0.5](#compatibilit
   `Documents/Apps/<stable-id>/`. Existing managed apps keep their working
   paths, and safe reinstall can adopt verified legacy data.
 - Repeated Settings interactions present fewer frames. The workspace
-  uses the pinned Rust 1.100.1 toolchain.
+  uses the pinned Rust 1.101.0 toolchain.
 
 Host and Linux simulator checks cover these changes. No new physical
 PocketCHIP certification has been performed. The new app data is retained
@@ -513,10 +513,10 @@ older standalone layouts remain outside the managed updater contract. See the
 
 ## Release gates
 
-The tag workflow builds on Debian 12 with Rust 1.100.1 and runs
+The tag workflow builds on Debian 12 with Rust 1.101.0 and runs
 `sh scripts/validate.sh`: formatting, locked workspace check, strict Clippy,
 complete Rust/Python tests, native release build, SDL smoke checks and
-repository/documentation validation. Separate host CI also validates the declared Rust 1.100.1 minimum and latest stable.
+repository/documentation validation. Separate host CI also validates the declared Rust 1.101.0 minimum and latest stable.
 
 Packaging checks each executable's target and version: the four Vitrallis binaries
 match the workspace version. Arti independently reports a stable compatible

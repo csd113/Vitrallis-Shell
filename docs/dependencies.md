@@ -1,8 +1,8 @@
 # Rust toolchain and dependency policy
 
-The workspace uses edition 2024, Cargo resolver 3 and `rust-version = "1.100.1"`.
-`rust-toolchain.toml` pins Rust **1.100.1** with rustfmt and Clippy. CI checks
-1.100.1 to verify the declared minimum and latest `stable` to catch future changes.
+The workspace uses edition 2024, Cargo resolver 3 and `rust-version = "1.101.0"`.
+`rust-toolchain.toml` pins Rust **1.101.0** with rustfmt and Clippy. CI checks
+1.101.0 to verify the declared minimum and latest `stable` to catch future changes.
 Use the declared MSRV as the compatibility floor for the workspace. After each
 stable release, install its exact version with rustup, update the host/CI/container pins
 together, and pass canonical host, Linux container and ARMv7 validation before
@@ -113,7 +113,7 @@ dependency pins. This refresh does not upgrade global or device packages.
 CI's only external action, [actions/checkout 7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1),
 was verified as the latest release and remains pinned to its full commit SHA.
 The release job starts from `rust:1.100.0-bookworm` and installs and selects
-1.100.1 explicitly. The Debian glibc
+1.101.0 explicitly. The Debian glibc
 2.36 / SDL2 2.26.5 and ARMv7 hard-float contracts remain unchanged.
 
 The bundle builds **Arti 2.9.0** from the checksum-verified publisher archive
